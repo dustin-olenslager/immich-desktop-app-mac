@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Start here
+
+This repository is a public fork. Read `docs/FORK.md` first for the branch and pull request map, how to keep in sync with upstream, and the contributor rules. Never put server URLs, API keys, local paths, personal email addresses or library content in code, docs, commits or pull requests.
+
 ## Build and validation
 
 - `project.yml` is the source of truth; `ImmichDesktop.xcodeproj` is generated and ignored. Run `xcodegen generate` after changing `project.yml` or adding/removing Swift files.
@@ -14,7 +18,7 @@
 
 ## Architecture and invariants
 
-- `ImmichDesktop/` is an `LSUIElement` menu-bar app. `AppDelegate` owns the status item and AppKit-hosted SwiftUI windows; do not turn it into a conventional SwiftUI window app.
+- `ImmichDesktop/` is an `LSUIElement` menu-bar app. `AppDelegate` owns the status item and AppKit-hosted SwiftUI windows (the Dock icon appears only while a window is open); do not turn it into a conventional SwiftUI window app.
 - `Shared/` is used by both processes. Keep app/extension configuration in `AppConfig`'s atomic JSON file in the App Group container, never `UserDefaults(suiteName:)`.
 - Keep `AppConfig.domainIdentifier` as `ImmichDesktop`. Recover a stale provider with `DomainManager.activate(reset: true)` and `.removeAll`, not by changing the identifier.
 - `ItemID` is a persisted virtual-tree protocol. Asset IDs are `asset|<parentRaw>|<assetId>` so one asset can appear under multiple folders; parse the asset form from the right because `parentRaw` can contain `|`.

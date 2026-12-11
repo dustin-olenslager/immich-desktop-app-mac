@@ -5,6 +5,15 @@
 [![Downloads](https://img.shields.io/github/downloads/Kartax/immich-desktop-app/total?label=downloads&color=4c8dff&labelColor=15181d&style=flat)](https://github.com/Kartax/immich-desktop-app/releases)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-4c8dff?labelColor=15181d&style=flat)](https://kartax.github.io/immich-desktop-app/)
 
+> **About this fork.** This is a fork of
+> [Kartax/immich-desktop-app](https://github.com/Kartax/immich-desktop-app) that turns it
+> into a replacement for Apple Photos. The `feat/photos-replacement` branch holds
+> everything; the same work is offered upstream as seven focused pull requests
+> ([#33](https://github.com/Kartax/immich-desktop-app/pull/33) to
+> [#39](https://github.com/Kartax/immich-desktop-app/pull/39)). Branch map, how to keep
+> in sync and contributor rules: [docs/FORK.md](docs/FORK.md). Agents: start with
+> [AGENTS.md](AGENTS.md).
+
 Exposes a self-hosted **Immich** server as a drive in macOS. Immich shows up in the
 **Finder sidebar** and in every **file open/upload dialog** (e.g. when a website asks
 you to attach a file). Albums and a date-based timeline appear as folders; the
@@ -520,7 +529,8 @@ In Xcode:
    automatically after activation.
 4. Open Finder → **Immich** appears under *Locations* in the sidebar.
 
-The app runs as a **menu bar item** (no Dock icon, `LSUIElement`). The menu bar icon
+The app runs as a **menu bar item** (`LSUIElement`); it shows a Dock icon and main menu
+only while a window is open. The menu bar icon
 shows it's running and offers *View Gallery* (the built-in gallery window),
 *Open Settings…* (reopen the settings window) and *Quit Immich Desktop*. Finder
 remains mounted when the app quits so macOS can retain queued transfers and
