@@ -669,10 +669,14 @@ struct ImmichClient {
         return try JSONDecoder().decode(Statistics.self, from: data).assets
     }
 
-    func updatePerson(id: String, name: String? = nil, isHidden: Bool? = nil) async throws {
+    /// `birthDate` is "YYYY-MM-DD"; an empty string clears it.
+    func updatePerson(id: String, name: String? = nil, isHidden: Bool? = nil,
+                      isFavorite: Bool? = nil, birthDate: String? = nil) async throws {
         var body: [String: Any] = [:]
         if let name { body["name"] = name }
         if let isHidden { body["isHidden"] = isHidden }
+        if let isFavorite { body["isFavorite"] = isFavorite }
+        if let birthDate { body["birthDate"] = birthDate.isEmpty ? NSNull() : birthDate }
         guard !body.isEmpty else { return }
         try await send("people/\(id)", method: "PUT", body: body)
     }

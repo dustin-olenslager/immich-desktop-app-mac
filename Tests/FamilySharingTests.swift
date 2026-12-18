@@ -82,4 +82,27 @@ final class FamilySharingTests: XCTestCase {
         let plain: ImmichAsset = try decode(#"{"id":"b","type":"IMAGE","originalFileName":"b.jpg","stack":null}"#)
         XCTAssertNil(plain.stack)
     }
+
+    func testStarTapSetsOrClears() {
+        XCTAssertEqual(StarRating.next(current: nil, tapped: 4), 4)
+        XCTAssertEqual(StarRating.next(current: 4, tapped: 2), 2)
+        XCTAssertNil(StarRating.next(current: 3, tapped: 3))
+        XCTAssertEqual(StarRating.next(current: 3, tapped: 9), 3)
+    }
+
+    func testRatingDecodesFromExif() throws {
+        let asset: ImmichAsset = try decode(#"{"id":"a","type":"IMAGE","originalFileName":"a.jpg","exifInfo":{"rating":5}}"#)
+        XCTAssertEqual(asset.exifInfo?.rating, 5)
+    }
+
+    func testBirthdayRoundTripsAndFavoritesSortFirst() throws {
+        let date = try XCTUnwrap(PersonBirthday.date("2019-04-07"))
+        XCTAssertEqual(PersonBirthday.string(date), "2019-04-07")
+        XCTAssertNil(PersonBirthday.date(""))
+        XCTAssertNil(PersonBirthday.date(nil))
+        let people = [ImmichPerson(id: "a", name: "A", numberOfAssets: 1, isHidden: false),
+                      ImmichPerson(id: "b", name: "B", numberOfAssets: 1, isHidden: false, isFavorite: true),
+                      ImmichPerson(id: "c", name: "C", numberOfAssets: 1, isHidden: false)]
+        XCTAssertEqual(PersonBirthday.favoritesFirst(people).map(\.id), ["b", "a", "c"])
+    }
 }

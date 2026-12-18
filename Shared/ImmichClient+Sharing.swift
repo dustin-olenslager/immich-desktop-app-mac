@@ -234,3 +234,17 @@ extension ImmichClient {
         return [stack.primaryAssetId] + ids.filter { $0 != stack.primaryAssetId }
     }
 }
+
+/// Star rating changes: tapping the star you already gave clears the rating.
+enum StarRating {
+    static func next(current: Int?, tapped: Int) -> Int? {
+        guard (1...5).contains(tapped) else { return current }
+        return current == tapped ? nil : tapped
+    }
+}
+
+extension ImmichClient {
+    func setRating(id: String, _ rating: Int?) async throws {
+        try await send("assets/\(id)", method: "PATCH", body: ["rating": rating as Any? ?? NSNull()])
+    }
+}

@@ -58,6 +58,8 @@ struct ImmichExif: Codable, Equatable {
     var dateTimeOriginal: String? = nil
     var timeZone: String? = nil
     var description: String? = nil
+    /// 1 to 5 stars; nil when unrated.
+    var rating: Int? = nil
 }
 
 /// An Immich tag. `value` is the full path ("People/Ila"); `name` its last part.
@@ -71,9 +73,12 @@ struct ImmichTag: Codable, Identifiable, Hashable {
 
 struct ImmichPerson: Codable, Equatable {
     let id: String
-    let name: String?        // "" or null for unnamed; filter on load
+    var name: String?        // "" or null for unnamed; filter on load
     let numberOfAssets: Int? // absent in some Immich versions
-    let isHidden: Bool?      // nil treated as false
+    var isHidden: Bool?      // nil treated as false
+    var isFavorite: Bool? = nil
+    /// "YYYY-MM-DD", or nil when unknown.
+    var birthDate: String? = nil
 }
 
 struct ImmichPeopleResponse: Codable {
