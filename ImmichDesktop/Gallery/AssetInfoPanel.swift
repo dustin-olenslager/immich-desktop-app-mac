@@ -39,6 +39,8 @@ struct AssetInfoPanel: View {
                 if let place = AssetInfoFormat.place(exif) {
                     row("mappin.and.ellipse", place.title, place.subtitle)
                 }
+                PhotoDiscussionView(assetID: asset.id, client: loader.client)
+                    .id(asset.id)
                 if let lat = exif?.latitude, let lon = exif?.longitude {
                     map(CLLocationCoordinate2D(latitude: lat, longitude: lon))
                 }

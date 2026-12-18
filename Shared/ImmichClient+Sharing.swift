@@ -109,6 +109,17 @@ extension ImmichClient {
         return Array(ids.prefix(limit))
     }
 
+    /// Albums holding this photo where people can comment and like.
+    func discussionAlbums(containing assetID: String) async throws -> [ImmichAlbum] {
+        try await albums(containing: assetID).filter { $0.shared == true && $0.isActivityEnabled == true }
+    }
+
+    /// The signed-in user, when the API key may read it; nil otherwise.
+    func currentUserID() async -> String? {
+        let user: ImmichUser? = try? await getJSON("users/me")
+        return user?.id
+    }
+
     // MARK: Changing things other people see — only ever called from a button press
 
     func addPartner(userID: String) async throws {
@@ -145,6 +156,12 @@ extension ImmichClient {
         if let assetID { body["assetId"] = assetID }
         let data = try await sendReportingErrors("activities", method: "POST",
             body: try JSONSerialization.data(withJSONObject: body))
+        return try JSONDecoder().decode(ImmichActivity.self, from: data)
+    }
+
+    func likePhoto(albumID: String, assetID: String) async throws -> ImmichActivity {
+        let data = try await sendReportingErrors("activities", method: "POST",
+            body: try JSONSerialization.data(withJSONObject: ["albumId": albumID, "assetId": assetID, "type": "like"]))
         return try JSONDecoder().decode(ImmichActivity.self, from: data)
     }
 

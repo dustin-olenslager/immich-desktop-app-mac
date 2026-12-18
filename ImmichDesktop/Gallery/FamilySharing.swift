@@ -281,3 +281,104 @@ struct AlbumSharingSheet: View {
         }
     }
 }
+
+/// Comments and likes on one photo, in the shared albums that hold it.
+/// Shows nothing when the photo is in no such album.
+struct PhotoDiscussionView: View {
+    let assetID: String
+    let client: ImmichClient?
+
+    @State private var albums: [ImmichAlbum] = []
+    @State private var albumID: String?
+    @State private var activities: [ImmichActivity] = []
+    @State private var myID: String?
+    @State private var draft = ""
+    @State private var pendingComment: String?
+    @State private var error: String?
+
+    private var comments: [ImmichActivity] { activities.filter(\.isComment) }
+    private var likes: [ImmichActivity] { activities.filter { !$0.isComment } }
+    private var myLike: ImmichActivity? { likes.first { $0.user.id == myID } }
+
+    var body: some View {
+        Group {
+            if let albumID, let client {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Comments").font(.headline)
+                        Spacer()
+                        Button(myLike == nil ? "Like" : "Unlike",
+                               systemImage: myLike == nil ? "heart" : "heart.fill") { toggleLike(client, albumID) }
+                            .buttonStyle(.borderless)
+                        if !likes.isEmpty { Text("\(likes.count)").foregroundStyle(.secondary) }
+                    }
+                    if albums.count > 1 {
+                        Picker("Album", selection: Binding(get: { albumID }, set: { self.albumID = $0; Task { await loadActivities(client) } })) {
+                            ForEach(albums) { Text($0.albumName).tag($0.id as String?) }
+                        }
+                        .labelsHidden()
+                    } else if let only = albums.first {
+                        Text("In “\(only.albumName)”").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(comments) { item in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.user.name).font(.callout.bold())
+                            Text(item.comment ?? "").textSelection(.enabled)
+                        }
+                    }
+                    HStack {
+                        TextField("Write a comment", text: $draft).onSubmit { ask() }
+                        Button("Post…") { ask() }
+                            .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    if let error { Text(error).font(.caption).foregroundStyle(.red) }
+                }
+                .confirmationDialog("Post this comment?", isPresented: Binding(
+                    get: { pendingComment != nil }, set: { if !$0 { pendingComment = nil } })) {
+                    Button("Post") {
+                        if let text = pendingComment {
+                            draft = ""
+                            run(client) { _ = try await $0.postComment(albumID: albumID, assetID: assetID, text: text) }
+                        }
+                    }
+                } message: {
+                    Text("Everyone in the album can read it.")
+                }
+            }
+        }
+        .task { await start() }
+    }
+
+    private func ask() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { pendingComment = text }
+    }
+
+    private func toggleLike(_ client: ImmichClient, _ albumID: String) {
+        if let myLike {
+            run(client) { try await $0.deleteActivity(id: myLike.id) }
+        } else {
+            run(client) { _ = try await $0.likePhoto(albumID: albumID, assetID: assetID) }
+        }
+    }
+
+    private func run(_ client: ImmichClient, _ action: @escaping (ImmichClient) async throws -> Void) {
+        Task {
+            do { try await action(client); error = nil } catch { self.error = error.localizedDescription }
+            await loadActivities(client)
+        }
+    }
+
+    private func start() async {
+        guard let client else { return }
+        albums = (try? await client.discussionAlbums(containing: assetID)) ?? []
+        albumID = albums.first?.id
+        myID = await client.currentUserID()
+        await loadActivities(client)
+    }
+
+    private func loadActivities(_ client: ImmichClient) async {
+        guard let albumID else { return }
+        activities = (try? await client.activities(albumID: albumID, assetID: assetID)) ?? []
+    }
+}

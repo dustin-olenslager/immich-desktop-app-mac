@@ -47,4 +47,14 @@ final class FamilySharingTests: XCTestCase {
     func testBucketDateIsEncodedInTheQuery() {
         XCTAssertEqual(ImmichClient.queryEncoded("2024-03-01T00:00:00.000Z"), "2024%2D03%2D01T00%3A00%3A00%2E000Z")
     }
+
+    func testAlbumFlagsDecodeForDiscussionFilter() throws {
+        let albums: [ImmichAlbum] = try decode(#"""
+        [{"id":"a","albumName":"A","shared":true,"isActivityEnabled":true},
+         {"id":"b","albumName":"B","shared":true,"isActivityEnabled":false},
+         {"id":"c","albumName":"C","shared":false,"isActivityEnabled":true}]
+        """#)
+        let open = albums.filter { $0.shared == true && $0.isActivityEnabled == true }
+        XCTAssertEqual(open.map(\.id), ["a"])
+    }
 }
