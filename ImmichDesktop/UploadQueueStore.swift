@@ -21,6 +21,8 @@ struct UploadQueueStore: Sendable {
     struct Bookmarks: Sendable {
         var make: @Sendable (URL) throws -> Data
         var resolve: @Sendable (Data) throws -> (url: URL, isStale: Bool)
+        /// Starts access; the caller ends it.
+        var access: @Sendable (URL) -> Bool = { $0.startAccessingSecurityScopedResource() }
 
         static let securityScoped = Bookmarks(
             make: { try $0.bookmarkData(options: .withSecurityScope) },

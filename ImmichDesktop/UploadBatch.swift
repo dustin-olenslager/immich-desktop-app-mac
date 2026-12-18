@@ -15,6 +15,8 @@ final class UploadBatch {
         fileprivate let source: Source?
         /// Local path of the file, when known; lets a caller tell same-named files apart.
         var sourcePath: String?
+        /// The server refused for a reason that would stop any file, such as a bad key.
+        var mayBeEveryFile = false
         /// Set while the file would be tried again after a relaunch.
         fileprivate var entryID: UUID?
     }
@@ -43,11 +45,15 @@ final class UploadBatch {
         let dateFallback: Date?
         /// The note that survives a relaunch; only gallery drops have one.
         let entry: UploadQueueStore.Entry?
+        /// The caller starts this file again itself after a relaunch.
+        let callerResumes: Bool
         private let scoped: Bool
         /// `remember` runs once access has started: a bookmark needs it.
-        init(_ url: URL, dateFallback: Date? = nil, remember: (URL) -> UploadQueueStore.Entry? = { _ in nil }) {
+        init(_ url: URL, dateFallback: Date? = nil, callerResumes: Bool = false,
+             remember: (URL) -> UploadQueueStore.Entry? = { _ in nil }) {
             self.url = url
             self.dateFallback = dateFallback
+            self.callerResumes = callerResumes
             scoped = url.startAccessingSecurityScopedResource()
             entry = remember(url)
         }
@@ -93,7 +99,8 @@ final class UploadBatch {
     private var lease: UploadActivity.Lease?
     private var task: Task<Void, Never>?
     private var cancelRequested = false
-    private var keepsUnfinished = false
+    /// The batch was cancelled to quit, not because the user is done with its files.
+    private(set) var keepsUnfinished = false
     private var dropGeneration = UUID()
     private let store: UploadQueueStore
     private let environment: Environment
@@ -107,7 +114,7 @@ final class UploadBatch {
 
     /// Nothing is lost by quitting now: everything unfinished continues after a relaunch.
     var resumesAfterRelaunch: Bool {
-        pendingProviders == 0 && queue.allSatisfy { $0 == nil || $0?.entry != nil }
+        pendingProviders == 0 && queue.allSatisfy { $0 == nil || $0?.entry != nil || $0?.callerResumes == true }
     }
 
     /// Continues gallery drops an earlier run of the app did not finish. Call once, after
@@ -148,15 +155,20 @@ final class UploadBatch {
 
     /// `dateFallbacks` (by local path) supply a capture date for files that have no
     /// embedded one; embedded dates always win.
-    func start(urls: [URL], dateFallbacks: [String: Date] = [:]) {
-        guard !urls.isEmpty else { return }
-        let sources = urls.filter(\.isFileURL).map { Source($0, dateFallback: dateFallbacks[$0.path]) }
-        guard prepare(filenames: urls.map(\.lastPathComponent)) else { return }
+    /// False when nothing was accepted, so the caller can try again later.
+    @discardableResult
+    func start(urls: [URL], dateFallbacks: [String: Date] = [:], callerResumes: Bool = false) -> Bool {
+        guard !urls.isEmpty else { return false }
+        let sources = urls.filter(\.isFileURL).map {
+            Source($0, dateFallback: dateFallbacks[$0.path], callerResumes: callerResumes)
+        }
+        guard prepare(filenames: urls.map(\.lastPathComponent)) else { return false }
         failures += urls.filter { !$0.isFileURL }.map {
             Failure(filename: $0.lastPathComponent,
                     message: "Only local files can be uploaded. Drop the original file again.", source: nil)
         }
         enqueue(sources)
+        return true
     }
 
     /// Reserve the connection before resolving providers. Start security-scoped
@@ -351,9 +363,12 @@ final class UploadBatch {
                         entryID = nil
                     default: break
                     }
+                    var isGeneral = false
+                    if case AssetUploadError.rejected(let code, _) = error { isGeneral = [401, 403, 404].contains(code) }
                     failures.append(Failure(filename: source.url.lastPathComponent,
                         message: unavailable ? "Source unavailable. Drop the original file again." : error.localizedDescription,
-                        source: unavailable ? nil : source, sourcePath: source.url.path, entryID: entryID))
+                        source: unavailable ? nil : source, sourcePath: source.url.path,
+                        mayBeEveryFile: isGeneral, entryID: entryID))
                     break
                 }
             }

@@ -125,6 +125,28 @@ struct ContentView: View {
                                     .truncationMode(.middle)
                             }
                         }
+                        if let progress = watchedFolders.existing[folder.id] {
+                            Text("\(progress.doneCount) of \(progress.total)")
+                                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                .help("Uploading the files that were already there")
+                        }
+                        Menu {
+                            Toggle("Include Subfolders", isOn: Binding(
+                                get: { folder.includesSubfolders == true },
+                                set: { watchedFolders.setIncludesSubfolders($0, for: folder.id) }))
+                            if folder.existingDoneUntil == nil {
+                                Button("Upload Existing Files…") { Task { await offerExisting(in: folder.id) } }
+                            } else {
+                                Button("Stop Uploading Existing Files") { watchedFolders.stopUploadingExisting(in: folder.id) }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .disabled(lost || !folder.isEnabled)
+                        .help("Options for this folder")
                         Button { watchedFolders.remove(folder.id) } label: {
                             Image(systemName: "minus.circle")
                         }
@@ -133,7 +155,7 @@ struct ContentView: View {
                     }
                 }
                 Button("Add Folder…") { chooseWatchedFolder() }
-                Text("New photos and videos that appear directly in these folders are uploaded while the app runs. Subfolders and files already there are not included.")
+                Text("New photos and videos in these folders are uploaded while the app runs. Each folder's menu can include its subfolders and upload the files already there.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let error = watchedFolders.lastError {
@@ -352,8 +374,31 @@ struct ContentView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = "Watch"
+        let subfolders = NSButton(checkboxWithTitle: "Include subfolders", target: nil, action: nil)
+        let accessory = NSStackView(views: [subfolders])
+        accessory.edgeInsets = NSEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
+        panel.accessoryView = accessory
+        panel.isAccessoryViewDisclosed = true
         guard panel.runModal() == .OK else { return }
-        panel.urls.forEach { watchedFolders.add($0) }
+        let added = panel.urls.compactMap { watchedFolders.add($0, includingSubfolders: subfolders.state == .on) }
+        Task { for id in added { await offerExisting(in: id, asksWhenEmpty: false) } }
+    }
+
+    @MainActor
+    private func offerExisting(in id: UUID, asksWhenEmpty: Bool = true) async {
+        let count = await watchedFolders.countExisting(in: id)
+        guard let folder = watchedFolders.folders.first(where: { $0.id == id }), count > 0 || asksWhenEmpty else { return }
+        let alert = NSAlert()
+        guard count > 0 else {
+            alert.messageText = "\(folder.displayName) has no photos or videos to upload."
+            alert.runModal()
+            return
+        }
+        alert.messageText = "Upload what is already in \(folder.displayName)?"
+        alert.informativeText = "It holds \(count.formatted()) photos and videos\(folder.includesSubfolders == true ? ", subfolders included" : ""). Files Immich already has are skipped, and the originals stay where they are. New files are uploaded either way."
+        alert.addButton(withTitle: "Upload Existing Files")
+        alert.addButton(withTitle: "Only New Files")
+        if alert.runModal() == .alertFirstButtonReturn { watchedFolders.uploadExisting(in: id) }
     }
 
     @MainActor

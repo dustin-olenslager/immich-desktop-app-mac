@@ -59,15 +59,18 @@ The gallery can optionally delete Assets after you enable **Allow deletions** in
 
 In **Settings → Watched Folders**, add one or more folders (Desktop, Downloads, a
 screenshots folder). While the app runs, new or changed photos and videos that
-appear directly in those folders are uploaded to Immich automatically, using the
+appear in those folders are uploaded to Immich automatically, using the
 same upload batch (and server-side duplicate detection) as the gallery.
 
 - Files are uploaded once their size has stopped changing for about two seconds, so
   partially written downloads are skipped until complete.
 - Only images and videos are uploaded; hidden files, packages, audio and other
-  types are ignored. Subfolders are not watched.
-- Adding a folder backs up only files that appear afterwards, not what is already
-  there. On launch, files modified since the last fully successful upload are picked
+  types are ignored. Subfolders are watched when you choose **Include subfolders**;
+  packages such as a Photos library are always skipped.
+- Adding a folder asks whether to upload what is already there; **Upload Existing
+  Files…** in the folder's menu does it later. It runs in parts behind new files and
+  continues after a relaunch.
+- On launch, files modified since the last fully successful upload are picked
   up, so changes made while the app was closed are not missed.
 - If a folder is moved or deleted, or macOS revokes access, the row shows
   "Access lost": remove it and add it again.
@@ -134,7 +137,8 @@ Drop one or multiple standalone image/video files into the gallery or into the
 **All Photos** entry point in Finder; Finder copy/paste and move-paste use the same
 addition-only destination. Other folders, including date folders and albums, do
 not accept uploads. Folders and non-media files are rejected. Server-supported RAW
-files are accepted; Live Photo pairing and separate XMP sidecars are not supported.
+files are accepted; separate XMP sidecars are not supported. Drop both files of a Live
+Photo: Immich pairs them by the identifier Apple stores in each.
 
 Uploads send originals unchanged, preserving embedded metadata without resizing,
 transcoding, stripping location, overriding dates, or creating albums. Immich's

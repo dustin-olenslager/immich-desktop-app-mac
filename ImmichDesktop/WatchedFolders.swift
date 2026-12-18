@@ -12,6 +12,11 @@ struct WatchedFolder: Codable, Identifiable, Equatable {
     /// a fully successful batch, so a failed or interrupted batch is retried on
     /// the next launch (the server dedupes anything that did get through).
     var watermark: Date
+    /// Optional so folders saved by earlier versions still load.
+    var includesSubfolders: Bool? = nil
+    /// Set while files that were already there are being uploaded: everything modified
+    /// up to this moment is done, and the rest continues after a relaunch.
+    var existingDoneUntil: Date? = nil
 
     var displayName: String { URL(fileURLWithPath: path).lastPathComponent }
 }
@@ -74,23 +79,69 @@ enum MediaFileFilter {
     }
 }
 
-/// Top-level (non-recursive) enumeration of a watched folder.
+/// Finds the media in a watched folder, oldest change first.
 enum FolderScanner {
-    struct Candidate: Equatable {
+    struct Candidate: Equatable, Sendable {
         let url: URL
         let modified: Date
     }
 
-    static func candidates(in folder: URL, modifiedAfter watermark: Date) -> [Candidate] {
-        let entries = (try? FileManager.default.contentsOfDirectory(
-            at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        return entries.compactMap { url in
+    /// Hidden items, linked folders and packages such as a Photos library are skipped.
+    static func candidates(in folder: URL, modifiedAfter watermark: Date,
+                           includingSubfolders: Bool = false) -> [Candidate] {
+        var options: FileManager.DirectoryEnumerationOptions = [.skipsHiddenFiles, .skipsPackageDescendants]
+        if !includingSubfolders { options.insert(.skipsSubdirectoryDescendants) }
+        guard let entries = FileManager.default.enumerator(
+            at: folder, includingPropertiesForKeys: nil, options: options, errorHandler: { _, _ in true }) else { return [] }
+        var found: [Candidate] = []
+        for case let url as URL in entries {
+            if Task.isCancelled { break }
             guard MediaFileFilter.qualifies(filename: url.lastPathComponent),
-                  let snapshot = FileSnapshot.read(url), snapshot.modified > watermark
-            else { return nil }
-            return Candidate(url: url, modified: snapshot.modified)
-        }.sorted { $0.modified < $1.modified }
+                  let snapshot = FileSnapshot.read(url), snapshot.modified > watermark else { continue }
+            found.append(Candidate(url: url, modified: snapshot.modified))
+        }
+        return found.sorted { $0.modified < $1.modified }
     }
+
+    /// Whether a changed path belongs to the watched folder, by the same rules as a scan.
+    static func covers(_ path: String, root: String, includingSubfolders: Bool) -> Bool {
+        guard path.hasPrefix(root + "/") else { return false }
+        let parts = path.dropFirst(root.count + 1).split(separator: "/")
+        guard !parts.isEmpty, includingSubfolders || parts.count == 1,
+              !parts.contains(where: { $0.hasPrefix(".") }) else { return false }
+        var folder = URL(fileURLWithPath: root)
+        for part in parts.dropLast() {
+            folder.appendPathComponent(String(part))
+            let values = try? folder.resourceValues(forKeys: [.isPackageKey, .isSymbolicLinkKey])
+            if values?.isPackage == true || values?.isSymbolicLink == true { return false }
+        }
+        return true
+    }
+}
+
+/// Files that were in a folder before it was watched, uploaded a part at a time.
+struct ExistingFiles {
+    static let partSize = 200
+
+    private(set) var remaining: ArraySlice<FolderScanner.Candidate>
+    let total: Int
+    var doneCount: Int { total - remaining.count }
+
+    init(_ candidates: [FolderScanner.Candidate]) {
+        remaining = candidates[...]
+        total = candidates.count
+    }
+
+    /// Ends where the modification date changes: progress is remembered as a date, so
+    /// files sharing one must not be split.
+    func nextPart(size: Int = partSize) -> ArraySlice<FolderScanner.Candidate> {
+        guard remaining.count > size else { return remaining }
+        var end = remaining.startIndex + size
+        while end < remaining.endIndex, remaining[end].modified == remaining[end - 1].modified { end += 1 }
+        return remaining[..<end]
+    }
+
+    mutating func finish(_ part: ArraySlice<FolderScanner.Candidate>) { remaining = remaining[part.endIndex...] }
 }
 
 /// Debounce state: a file is released only after its size and modification date
