@@ -57,4 +57,22 @@ final class FamilySharingTests: XCTestCase {
         let open = albums.filter { $0.shared == true && $0.isActivityEnabled == true }
         XCTAssertEqual(open.map(\.id), ["a"])
     }
+
+    func testAlbumOptionsReadAndWriteTheServerFields() throws {
+        let album: ImmichAlbum = try decode(#"{"id":"a","albumName":"A","description":"Trip","order":"asc","isActivityEnabled":false}"#)
+        var options = AlbumOptions(album)
+        XCTAssertEqual(options.description, "Trip")
+        XCTAssertFalse(options.newestFirst)
+        XCTAssertFalse(options.activityEnabled)
+        options.newestFirst = true
+        XCTAssertEqual(options.body["order"] as? String, "desc")
+        XCTAssertEqual(options.body["description"] as? String, "Trip")
+    }
+
+    func testAlbumWithoutOptionsDefaultsToNewestFirstAndComments() throws {
+        let options = AlbumOptions(try decode(#"{"id":"a","albumName":"A"}"#))
+        XCTAssertTrue(options.newestFirst)
+        XCTAssertTrue(options.activityEnabled)
+        XCTAssertEqual(options.description, "")
+    }
 }

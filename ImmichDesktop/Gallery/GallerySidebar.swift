@@ -84,6 +84,7 @@ struct AlbumsGrid: View {
     let onOpen: (GalleryCollection) -> Void
     let onShare: (ShareRequest) -> Void
     var onMembers: (ImmichAlbum) -> Void = { _ in }
+    var onOptions: (ImmichAlbum) -> Void = { _ in }
 
     @State private var albums: [ImmichAlbum]?
     @State private var failure: String?
@@ -127,6 +128,7 @@ struct AlbumsGrid: View {
                                     onShare(ShareRequest(target: .album(id: album.id), subject: "“\(album.albumName)”"))
                                 }
                                 Button("Members & Comments…") { onMembers(album) }
+                                Button("Album Options…") { onOptions(album) }
                                 Toggle("Keep Downloaded", isOn: Binding(
                                     get: { offline.isPinned(album.id) },
                                     set: { setOffline(album.id, $0) }))

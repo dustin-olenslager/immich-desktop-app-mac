@@ -382,3 +382,56 @@ struct PhotoDiscussionView: View {
         activities = (try? await client.activities(albumID: albumID, assetID: assetID)) ?? []
     }
 }
+
+/// Description, sort order and whether members can comment.
+struct AlbumOptionsSheet: View {
+    let album: ImmichAlbum
+    let client: ImmichClient
+    let onDone: () -> Void
+
+    @State private var options: AlbumOptions?
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("“\(album.albumName)” Options").font(.headline)
+            if let binding = Binding($options) {
+                Form {
+                    TextField("Description", text: binding.description, axis: .vertical)
+                        .lineLimit(2...4)
+                    Picker("Order", selection: binding.newestFirst) {
+                        Text("Newest first").tag(true)
+                        Text("Oldest first").tag(false)
+                    }
+                    Toggle("Members can comment and like", isOn: binding.activityEnabled)
+                }
+            } else {
+                ProgressView()
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { onDone() }.keyboardShortcut(.cancelAction)
+                Button("Save") { save() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(options == nil || saving)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+        .task {
+            do { options = AlbumOptions(try await client.album(id: album.id)) }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func save() {
+        guard let options else { return }
+        saving = true
+        Task {
+            do { try await client.updateAlbum(id: album.id, options: options); onDone() }
+            catch { self.error = error.localizedDescription; saving = false }
+        }
+    }
+}

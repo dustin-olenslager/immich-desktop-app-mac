@@ -18,6 +18,7 @@ struct GalleryView: View {
     @State private var captionBatch = CaptionBatch()
     @State private var shareRequest: ShareRequest?
     @State private var membersAlbum: ImmichAlbum?
+    @State private var optionsAlbum: ImmichAlbum?
     @State private var selectedAssetID: String?
     @State private var scrollPosition: String?
     /// The keyboard cursor in the grid: arrow keys move it, Space or Return opens it.
@@ -172,6 +173,11 @@ struct GalleryView: View {
                 ShareLinkSheet(request: request, client: client) { shareRequest = nil }
             }
         }
+        .sheet(item: $optionsAlbum) { album in
+            if let client = loader.client {
+                AlbumOptionsSheet(album: album, client: client) { optionsAlbum = nil }
+            }
+        }
         .sheet(item: $membersAlbum) { album in
             if let client = loader.client {
                 AlbumSharingSheet(album: album, client: client) { membersAlbum = nil }
@@ -203,7 +209,7 @@ struct GalleryView: View {
     private var detail: some View {
         switch (section, collection) {
         case (.albums, nil):
-            AlbumsGrid(loader: loader, onOpen: open, onShare: { shareRequest = $0 }, onMembers: { membersAlbum = $0 })
+            AlbumsGrid(loader: loader, onOpen: open, onShare: { shareRequest = $0 }, onMembers: { membersAlbum = $0 }, onOptions: { optionsAlbum = $0 })
         case (.family, nil):
             FamilyView(loader: loader, onOpen: open)
         case (.explore, nil):
@@ -984,6 +990,20 @@ struct GalleryView: View {
                 .disabled(operationRunning || actionPending)
                 .accessibilityLabel("Remove selected Assets from this album")
                 .help("Remove from Album")
+                if selected.count == 1, let cover = selected.first {
+                    Button {
+                        Task {
+                            do { try await loader.client?.setAlbumCover(id: albumID, assetID: cover.id) }
+                            catch { updateError = error.localizedDescription }
+                        }
+                    } label: {
+                        Image(systemName: "photo.badge.checkmark")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(operationRunning || actionPending || !canUpdateAssets)
+                    .accessibilityLabel("Use as album cover")
+                    .help("Use as Album Cover")
+                }
             }
             Button {
                 startCopy(assets: model.selectedAssets)

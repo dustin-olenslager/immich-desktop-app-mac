@@ -27,6 +27,9 @@ struct ImmichAlbum: Codable, Identifiable {
     /// Owner first, then everyone the album is shared with (GET /albums).
     var albumUsers: [ImmichAlbumMember]? = nil
     var shared: Bool? = nil
+    var description: String? = nil
+    /// "asc" or "desc", by capture date.
+    var order: String? = nil
     /// Whether members can comment and like in this album.
     var isActivityEnabled: Bool? = nil
 }

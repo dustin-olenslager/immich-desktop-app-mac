@@ -196,3 +196,29 @@ extension Array where Element == ImmichAlbumMember {
                                  : names.joined(separator: " and "))
     }
 }
+
+struct AlbumOptions: Equatable {
+    var description = ""
+    var newestFirst = true
+    var activityEnabled = true
+
+    init(_ album: ImmichAlbum) {
+        description = album.description ?? ""
+        newestFirst = album.order != "asc"
+        activityEnabled = album.isActivityEnabled ?? true
+    }
+
+    var body: [String: Any] {
+        ["description": description, "order": newestFirst ? "desc" : "asc", "isActivityEnabled": activityEnabled]
+    }
+}
+
+extension ImmichClient {
+    func updateAlbum(id: String, options: AlbumOptions) async throws {
+        try await send("albums/\(id)", method: "PATCH", body: options.body)
+    }
+
+    func setAlbumCover(id: String, assetID: String) async throws {
+        try await send("albums/\(id)", method: "PATCH", body: ["albumThumbnailAssetId": assetID])
+    }
+}
