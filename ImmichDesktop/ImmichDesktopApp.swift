@@ -117,6 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         // reflect both states on the status item.
         ConnectionMonitor.shared.start()
         UpdateChecker.shared.start()
+        LibrarySyncTimer.shared.start()
         SpotlightIndexer.shared.apply()
         trackStatusState()
         trackDeletionState()

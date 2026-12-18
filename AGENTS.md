@@ -24,6 +24,7 @@ This repository is a public fork. Read `docs/FORK.md` first for the branch and p
 - `ItemID` is a persisted virtual-tree protocol. Asset IDs are `asset|<parentRaw>|<assetId>` so one asset can appear under multiple folders; parse the asset form from the right because `parentRaw` can contain `|`.
 - File Provider asset searches must retain `withExif: true`, or Immich omits file size and macOS can skip the download. Keep `FileProviderItem.itemVersion` derived from size plus filename so Finder refreshes changed metadata.
 - Immich v3 search defaults are unsafe: non-album searches must send `visibility: "timeline"`; album searches use `albumIds` without that filter because album metadata no longer contains assets. Minimum supported server version is v1.135.0.
+- Remote changes reach Finder through `RemoteSync` (File Provider extension), woken by `LibrarySyncTimer` in the app. A failed or partial server answer must never remove items; see `docs/adr/0004-poll-for-remote-changes.md`.
 - `FileProviderExtension` must explicitly declare `NSFileProviderThumbnailing`, or Finder will not request thumbnails.
 - The gallery must remain lazy: load one page at a time, deduplicate shifting-page asset IDs, and discard stale loads after a reset. Use thumbnail size `.preview`, never unsupported `.fullsize`.
 - The menu bar and Finder sidebar must use the same monochrome SF Symbol (`camera.aperture`) in `AppDelegate` and `FileProviderExt/Info.plist`; the full-color app icon is separate.

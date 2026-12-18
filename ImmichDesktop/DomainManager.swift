@@ -250,6 +250,13 @@ enum DomainManager {
         }
     }
 
+    /// Wakes the extension to ask the server what changed. Failure is routine (no domain
+    /// yet, or Finder turned off) and the next minute tries again.
+    static func signalLibrarySync() async {
+        guard let manager = NSFileProviderManager(for: domain) else { return }
+        try? await manager.signalEnumerator(for: .workingSet)
+    }
+
     /// Returns the Finder-visible location of the Immich domain root.
     static func userVisibleRootURL() async throws -> URL {
         guard let manager = NSFileProviderManager(for: domain) else {

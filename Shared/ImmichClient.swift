@@ -377,14 +377,24 @@ struct ImmichClient {
     }
 
     /// One page of assets from a month ("YYYY-MM") via metadata search.
-    func assets(inMonth month: String, page: Int, size: Int) async throws -> AssetPage {
-        let (after, before) = ImmichClient.monthRange(month)
-        return try await searchPage([
+    /// `takenBefore` continues from an earlier point of the month.
+    func assets(inMonth month: String, takenBefore: String? = nil, page: Int, size: Int) async throws -> AssetPage {
+        let (after, end) = ImmichClient.monthRange(month)
+        let before = takenBefore ?? end
+        let result = try await searchPage([
             "takenAfter": after,
             "takenBefore": before,
             "withExif": true,   // provides exifInfo.fileSizeInByte – otherwise size 0, no download
             "visibility": "timeline",   // v3 defaults to any visibility; keep archived/hidden out
         ], page: page, size: size)
+        return AssetPage(assets: result.assets.filter { Self.isTaken($0, inMonth: month) },
+                         nextPage: result.nextPage, total: result.total)
+    }
+
+    /// The server's `takenBefore` is inclusive, so a month also returns Assets taken at
+    /// exactly midnight on the first of the next one.
+    static func isTaken(_ asset: ImmichAsset, inMonth month: String) -> Bool {
+        asset.fileCreatedAt.map { $0 < monthRange(month).before } ?? true
     }
 
     /// One page of favorites, as on the web: archived favorites appear under Archive only.

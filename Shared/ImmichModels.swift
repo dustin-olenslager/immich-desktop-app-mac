@@ -23,6 +23,7 @@ struct ImmichAlbum: Codable, Identifiable {
     let albumName: String
     let assetCount: Int?
     var albumThumbnailAssetId: String? = nil
+    var updatedAt: String? = nil
 }
 
 // Fields added after the first four are `var … = nil`: Codable still decodes them, the

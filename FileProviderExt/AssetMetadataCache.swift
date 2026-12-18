@@ -91,12 +91,14 @@ actor AssetMetadataCache {
         let generation: String
     }
 
-    private enum Membership: String {
+    enum Membership: String {
         case receipt, deletedAsset, container, pendingSignal, appliedUpload
+        /// Folders whose contents Finder has asked for.
+        case opened
     }
 
-    private enum Setting: String {
-        case epoch, sequence, lastDeletionSequence, uploadRevision, uploadHierarchyRevision
+    enum Setting: String {
+        case epoch, sequence, lastDeletionSequence, uploadRevision, uploadHierarchyRevision, syncedUntil
     }
 
     private static let schema = """
@@ -120,6 +122,16 @@ actor AssetMetadataCache {
             container TEXT NOT NULL, position INTEGER NOT NULL, asset_id TEXT NOT NULL,
             asset BLOB NOT NULL, PRIMARY KEY (container, position)) WITHOUT ROWID;
         CREATE INDEX IF NOT EXISTS snapshot_assets_asset ON snapshot_assets (container, asset_id);
+        CREATE TABLE IF NOT EXISTS folder_names (
+            container TEXT PRIMARY KEY, name TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_marks (
+            container TEXT PRIMARY KEY, mark TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS sync_jobs (
+            position INTEGER PRIMARY KEY AUTOINCREMENT, container TEXT NOT NULL UNIQUE,
+            page INTEGER NOT NULL, taken_before TEXT, mark TEXT);
+        CREATE TABLE IF NOT EXISTS sync_seen (
+            container TEXT NOT NULL, asset_id TEXT NOT NULL,
+            PRIMARY KEY (container, asset_id)) WITHOUT ROWID;
         """
 
     private static let maximumChanges = 200_000
@@ -206,7 +218,7 @@ actor AssetMetadataCache {
 
     /// Every entry point rereads the immutable app journal. Old network requests
     /// fail rather than publishing a page (or local draft) across a deletion fence.
-    private func checkedDatabase() throws -> SQLiteDatabase {
+    func checkedDatabase() throws -> SQLiteDatabase {
         let epoch = try reconcile()
         guard Self.requestEpoch == epoch else {
             throw NSFileProviderError(.pageExpired)
@@ -515,6 +527,8 @@ actor AssetMetadataCache {
         try db.transaction {
             try rememberContainer(container, in: db)
             if enumerating && container != .workingSet {
+                let base = ItemID(container).groupedBaseContainer ?? container
+                try insert(.opened, [base.rawValue, container.rawValue], in: db)
                 let folders = Set(items.filter { $0.assetMetadata == nil }.map { $0.itemIdentifier.rawValue })
                 try removeMissingFolders(of: container, keeping: folders, in: db)
             }
@@ -533,7 +547,7 @@ actor AssetMetadataCache {
         }
     }
 
-    private func removeMissingFolders(of container: NSFileProviderItemIdentifier,
+    func removeMissingFolders(of container: NSFileProviderItemIdentifier,
                                       keeping folders: Set<String>, in db: SQLiteDatabase) throws {
         let containers = try members(.container, in: db)
         let missing = Set(containers.filter {
@@ -665,9 +679,9 @@ actor AssetMetadataCache {
                 CachedUpdate(parent: NSFileProviderItemIdentifier(rawValue: change.parent),
                              asset: try decodeAsset($0))
             }
-        }, folderUpdates: selected.compactMap { change in
+        }, folderUpdates: try selected.compactMap { change in
             guard let raw = change.folder, latest[raw]?.sequence == change.sequence else { return nil }
-            return Self.uploadFolder(raw)
+            return try folderItem(raw, in: db)
         }, deletedIdentifiers: latest.values.compactMap { $0.deleted.map(NSFileProviderItemIdentifier.init(rawValue:)) },
         anchor: more ? selected.last!.sequence : sequence, moreComing: more, anchorExpired: false)
     }
@@ -679,11 +693,11 @@ actor AssetMetadataCache {
         return try decoder.decode(ImmichAsset.self, from: data)
     }
 
-    private func setting(_ name: Setting, in db: SQLiteDatabase) throws -> String? {
+    func setting(_ name: Setting, in db: SQLiteDatabase) throws -> String? {
         try db.first("SELECT value FROM settings WHERE name = ?", [.text(name.rawValue)]) { $0.text(0)! }
     }
 
-    private func set(_ name: Setting, _ value: String, in db: SQLiteDatabase) throws {
+    func set(_ name: Setting, _ value: String, in db: SQLiteDatabase) throws {
         try db.run("INSERT OR REPLACE INTO settings VALUES (?, ?)", [.text(name.rawValue), .text(value)])
     }
 
@@ -691,32 +705,32 @@ actor AssetMetadataCache {
         try setting(.sequence, in: db).flatMap(Int64.init) ?? 0
     }
 
-    private func nextSequence(in db: SQLiteDatabase) throws -> Int64 {
+    func nextSequence(in db: SQLiteDatabase) throws -> Int64 {
         let next = try sequence(in: db) + 1
         try set(.sequence, String(next), in: db)
         return next
     }
 
-    private func members(_ kind: Membership, in db: SQLiteDatabase) throws -> [String] {
+    func members(_ kind: Membership, in db: SQLiteDatabase) throws -> [String] {
         try db.query("SELECT value FROM members WHERE kind = ?", [.text(kind.rawValue)]) { $0.text(0)! }
     }
 
-    private func contains(_ kind: Membership, _ value: String, in db: SQLiteDatabase) throws -> Bool {
+    func contains(_ kind: Membership, _ value: String, in db: SQLiteDatabase) throws -> Bool {
         try db.first("SELECT 1 FROM members WHERE kind = ? AND value = ?",
                      [.text(kind.rawValue), .text(value)]) { _ in true } ?? false
     }
 
-    private func insert(_ kind: Membership, _ values: some Sequence<String>, in db: SQLiteDatabase) throws {
+    func insert(_ kind: Membership, _ values: some Sequence<String>, in db: SQLiteDatabase) throws {
         for value in values {
             try db.run("INSERT OR IGNORE INTO members VALUES (?, ?)", [.text(kind.rawValue), .text(value)])
         }
     }
 
-    private func remove(_ kind: Membership, _ value: String, in db: SQLiteDatabase) throws {
+    func remove(_ kind: Membership, _ value: String, in db: SQLiteDatabase) throws {
         try db.run("DELETE FROM members WHERE kind = ? AND value = ?", [.text(kind.rawValue), .text(value)])
     }
 
-    private func rememberContainer(_ container: NSFileProviderItemIdentifier, in db: SQLiteDatabase) throws {
+    func rememberContainer(_ container: NSFileProviderItemIdentifier, in db: SQLiteDatabase) throws {
         var ancestor: NSFileProviderItemIdentifier? = container
         while let current = ancestor, try !contains(.container, current.rawValue, in: db) {
             try insert(.container, [current.rawValue], in: db)
@@ -724,14 +738,18 @@ actor AssetMetadataCache {
         }
     }
 
-    private func recordOccurrence(of asset: ImmichAsset, as item: FileProviderItem,
+    func recordOccurrence(of asset: ImmichAsset, as item: FileProviderItem,
                                   in db: SQLiteDatabase) throws {
         let raw = item.itemIdentifier.rawValue
         let data = try encoder.encode(asset)
         let known = try db.first("SELECT asset FROM occurrences WHERE identifier = ?", [.text(raw)]) { $0.blob(0) }
         guard known != data else { return }
         let parent = item.parentItemIdentifier.rawValue
-        try insertChange(nextSequence(in: db), parent: parent, assetID: asset.id, asset: data, in: db)
+        // Only what Finder shows is a change; favorites or edited places are not.
+        let shown = try known.map { FileProviderItem(asset: try decodeAsset($0), parent: item.parentItemIdentifier) }
+        if shown?.itemVersion != item.itemVersion {
+            try insertChange(nextSequence(in: db), parent: parent, assetID: asset.id, asset: data, in: db)
+        }
         try saveOccurrence(raw, parent: parent, assetID: asset.id, asset: data, in: db)
     }
 
@@ -744,19 +762,19 @@ actor AssetMetadataCache {
             """, [.text(raw), .text(parent), .text(assetID), .blob(asset)])
     }
 
-    private func removeOccurrence(_ raw: String, parent: String, in db: SQLiteDatabase) throws {
+    func removeOccurrence(_ raw: String, parent: String, in db: SQLiteDatabase) throws {
         try insertChange(nextSequence(in: db), parent: parent, deleted: raw, in: db)
         try db.run("DELETE FROM occurrences WHERE identifier = ?", [.text(raw)])
     }
 
-    private func insertChange(_ sequence: Int64, parent: String, assetID: String? = nil, asset: Data? = nil,
+    func insertChange(_ sequence: Int64, parent: String, assetID: String? = nil, asset: Data? = nil,
                               deleted: String? = nil, folder: String? = nil, in db: SQLiteDatabase) throws {
         try db.run("INSERT INTO changes VALUES (?, ?, ?, ?, ?, ?)", [
             .int(sequence), .text(parent), .init(assetID), .init(asset), .init(deleted), .init(folder)
         ])
     }
 
-    private func trimChanges(in db: SQLiteDatabase) throws {
+    func trimChanges(in db: SQLiteDatabase) throws {
         let count = try db.first("SELECT count(*) FROM changes") { Int($0.int(0)) } ?? 0
         guard count > Self.maximumChanges else { return }
         try db.run("""

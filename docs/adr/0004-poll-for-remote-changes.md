@@ -1,0 +1,7 @@
+# Poll for remote changes and confirm every disappearance
+
+Finder learns about changes made in other Immich clients by polling, not by a server feed: Immich's sync stream refuses API keys, and the app deliberately stores no signed-in session for Finder. The app wakes the extension's working set once a minute; the extension asks metadata search for Assets updated since its stored checkpoint, with a few minutes of overlap, and applies only the differences to the items Finder already knows.
+
+That answer omits Assets deleted for good and changes in albums and people, so counts cover them: month buckets, each album's update time and count, and each opened person's count. Month buckets use local time while Finder's month folders use UTC, so a month is judged by whether its difference changed, not by whether it is zero, and only after two equal readings, because an upload in progress looks the same. A scan continues by capture date rather than by page number, since deep pages are slow on the server and shift while the library changes. For the same reason an Asset missing from a month scan is removed only after the server confirms it individually, and one missing from a multi-page folder only when a second reading misses it too. Unreachable servers and missing permissions remove nothing.
+
+Folders Finder has not opened are not filled in: it reads them itself on first opening. Work that does not fit one pass is stored and continued, so Finder never waits long and a restart loses nothing.

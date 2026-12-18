@@ -268,6 +268,9 @@ final class ItemEnumerator: NSObject, NSFileProviderEnumerator {
                 try await self.cache.withRequest {
                 try self.checkCancellation()
                 try await self.refreshUploadHierarchyIfNeeded()
+                if self.container == .workingSet {
+                    try await RemoteSync.shared(client: self.client, cache: self.cache).run(options: .current)
+                }
                 guard let sequence = self.sequence(from: anchor) else {
                     throw NSFileProviderError(.syncAnchorExpired)
                 }
@@ -940,6 +943,27 @@ final class ItemEnumerator: NSObject, NSFileProviderEnumerator {
 }
 
 extension ItemEnumerator {
+    /// Everything below an album, person or city folder, folders before their contents.
+    static func layout(
+        base: NSFileProviderItemIdentifier,
+        assets: [ImmichAsset],
+        groupingMode: AppConfig.FolderGroupingMode
+    ) -> [FileProviderItem] {
+        guard shouldGroup(assetCount: assets.count, mode: groupingMode) else {
+            return assets.map { FileProviderItem(asset: $0, parent: base) }
+        }
+        let years = orderedPeriods(Set(assets.map { yearKey(for: $0) }))
+        let months = orderedPeriods(Set(assets.map { monthKey(for: $0) })).filter { $0 != "unknown" }
+        return years.map { .groupedYearFolder(base: base, year: $0) }
+            + months.map { .groupedMonthFolder(base: base, month: $0) }
+            + assets.map { asset in
+                let month = monthKey(for: asset)
+                return FileProviderItem(asset: asset, parent: month == "unknown"
+                    ? ItemID.groupedYear(base: base, year: month)
+                    : ItemID.groupedMonth(base: base, month: month))
+            }
+    }
+
     /// Finder identifiers of a kept-downloaded album, folders before their
     /// contents, laid out exactly as enumeration lays the album out.
     static func offlineDownloadOrder(

@@ -96,6 +96,19 @@ The optional bracketed levels follow the grouping mode selected independently fo
 Albums, Persons, and Places. Assets without a usable date appear directly inside a
 single **Unknown Date** folder when grouping is active.
 
+### Live sync
+
+While Immich Desktop runs, Finder follows changes made on a phone, on the web or in any
+other Immich client: new and restored photos appear, trashed and deleted ones disappear,
+and albums are added, renamed and removed. The server is asked once a minute, and again
+when the Mac wakes. Turn on **Run on startup** in Settings to keep Finder current.
+
+A photo deleted for good, skipping the trash, takes a few minutes: it is noticed by a
+changed month count, and each missing photo is confirmed with the server before it leaves
+Finder. Opened person folders are compared a few at a time. The first check after
+installing may take several minutes on a large library. People need the API key's
+`person.read` and `person.statistics` permissions; everything else needs no extra ones.
+
 ### Offline albums
 
 In the gallery's **Albums** view, right-click an album and choose **Keep
@@ -600,9 +613,9 @@ cleanup, not an uninstall or a File Provider domain reset.
   pending-upload set. macOS delays and limits that set and omits initial transfers;
   a system-queued upload not yet reported to the provider may be invisible to the
   guard. Resolve Finder transfer errors and finish queued work before resetting.
-- Gallery-initiated deletions are reconciled with Finder. Changes made through
-  other Immich clients are not continuously synchronized and may require folder
-  re-enumeration.
+- Changes made through other Immich clients reach Finder about once a minute, and
+  only while Immich Desktop runs (see *Live sync*). Photos added to a person can take
+  longer, and an unopened folder is read when you open it.
 - Trash retention and permissions depend on the Immich server. Gallery deletion
   does not guarantee a recovery period or removal of an external-library original
   from its underlying storage.
