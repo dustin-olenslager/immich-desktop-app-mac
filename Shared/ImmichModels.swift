@@ -82,6 +82,12 @@ struct ImmichPeopleResponse: Codable {
     let visible: Int?
 }
 
+struct ImmichStack: Codable, Equatable {
+    let id: String
+    let primaryAssetId: String
+    let assetCount: Int
+}
+
 struct ImmichAsset: Codable, Identifiable, Equatable {
     let id: String
     let type: String              // IMAGE | VIDEO | AUDIO | OTHER
@@ -104,6 +110,8 @@ struct ImmichAsset: Codable, Identifiable, Equatable {
     var livePhotoVideoId: String? = nil
     /// Only included by GET /assets/{id}.
     var tags: [ImmichTag]? = nil
+    /// Set when the Asset is the cover of a stack (edited copies, bursts).
+    var stack: ImmichStack? = nil
 
     /// Width / height as displayed, or nil when the server did not report a size.
     /// Falls back to EXIF dimensions, which are stored unrotated: EXIF orientations

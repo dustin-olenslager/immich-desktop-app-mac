@@ -376,6 +376,18 @@ struct GalleryView: View {
         }
     }
 
+    private func openStack(_ stack: ImmichStack) {
+        guard let client = loader.client else { return }
+        Task {
+            do {
+                let ids = try await client.stackAssetIDs(stackID: stack.id)
+                open(GalleryCollection(source: .assets(ids: ids), title: "Stack"))
+            } catch {
+                updateError = error.localizedDescription
+            }
+        }
+    }
+
     private func open(_ collection: GalleryCollection) {
         guard !operationRunning, !actionPending else { return }
         selectedIndex = nil
@@ -613,6 +625,13 @@ struct GalleryView: View {
                 Label("Copy", systemImage: "doc.on.doc")
             }
             .disabled(!operationsIdle || actionPending)
+            if let stack = asset.stack, stack.assetCount > 1 {
+                Button {
+                    openStack(stack)
+                } label: {
+                    Label("Show Stack (\(stack.assetCount))", systemImage: "square.stack")
+                }
+            }
         }
         .onAppear { model.loadMoreIfNeeded(after: asset) }
         .onDrag { dragProvider(for: asset) }
@@ -1614,6 +1633,15 @@ private struct GalleryCell: View {
                 if asset.type == "VIDEO" {
                     Image(systemName: "play.circle.fill")
                         .font(.title3)
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                        .padding(5)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let count = asset.stack?.assetCount, count > 1 {
+                    Label("\(count)", systemImage: "square.stack")
+                        .font(.caption.bold())
                         .foregroundStyle(.white)
                         .shadow(radius: 2)
                         .padding(5)

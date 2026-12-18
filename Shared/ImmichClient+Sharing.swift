@@ -222,3 +222,15 @@ extension ImmichClient {
         try await send("albums/\(id)", method: "PATCH", body: ["albumThumbnailAssetId": assetID])
     }
 }
+
+extension ImmichClient {
+    /// Every Asset in a stack, the cover first.
+    func stackAssetIDs(stackID: String) async throws -> [String] {
+        struct Stack: Decodable { let primaryAssetId: String; let assets: [ImmichAsset] }
+        let (data, response) = try await session.data(for: request("stacks/\(stackID)"))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let stack = try JSONDecoder().decode(Stack.self, from: data)
+        let ids = stack.assets.map(\.id)
+        return [stack.primaryAssetId] + ids.filter { $0 != stack.primaryAssetId }
+    }
+}

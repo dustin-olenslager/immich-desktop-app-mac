@@ -75,4 +75,11 @@ final class FamilySharingTests: XCTestCase {
         XCTAssertTrue(options.activityEnabled)
         XCTAssertEqual(options.description, "")
     }
+
+    func testStackedAssetDecodesAndOlderAssetsStillDo() throws {
+        let stacked: ImmichAsset = try decode(#"{"id":"a","type":"IMAGE","originalFileName":"a.jpg","stack":{"id":"s","primaryAssetId":"a","assetCount":3}}"#)
+        XCTAssertEqual(stacked.stack?.assetCount, 3)
+        let plain: ImmichAsset = try decode(#"{"id":"b","type":"IMAGE","originalFileName":"b.jpg","stack":null}"#)
+        XCTAssertNil(plain.stack)
+    }
 }

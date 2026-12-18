@@ -369,6 +369,8 @@ struct ImmichClient {
             // Since v3 the search defaults to any visibility (archived, hidden, …);
             // pin it to keep the timeline showing only timeline-visible assets.
             "visibility": "timeline",
+            // Stacks show as their cover; the rest open from the cover's menu.
+            "withStacked": true,
         ]
         if let takenBefore { body["takenBefore"] = takenBefore }
         if withExif { body["withExif"] = true }
