@@ -270,6 +270,17 @@ failed and skipped files and warnings with reasons and can be saved as a text fi
 archive, date, location), `album.read`, `album.create` and `albumAsset.create`. The
 window warns when the server reports that the key lacks one (needs `apiKey.read`).
 
+### Library Health
+
+Immich checks its own files every night for originals that are gone or no longer match
+what was uploaded, but only lists the result deep in its administration pages. **Library
+Health** in the gallery sidebar shows that report, and the menu bar shows **!** when it
+gets worse than what you last saw. **Check These Again** has the server look at the
+listed files once more, for example after restoring them. Nothing is changed or deleted.
+
+Needs a server with integrity checks (Immich 3.3 has them, switched on by default) and an
+administrator's key with the `maintenance` permission, plus `job.create` for checking again.
+
 ### Reviewing duplicates
 
 **Duplicates** in the gallery sidebar lists the sets Immich's duplicate detection found,

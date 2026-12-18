@@ -119,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         ConnectionMonitor.shared.start()
         UpdateChecker.shared.start()
         LibrarySyncTimer.shared.start()
+        LibraryHealthMonitor.shared.start()
         SpotlightIndexer.shared.apply()
         trackStatusState()
         trackDeletionState()
@@ -173,6 +174,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             button.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize,
                                             weight: .bold)
             button.toolTip = "Immich Desktop v\(latest) is available"
+        } else if LibraryHealthMonitor.shared.needsAttention {
+            button.title = "!"
+            button.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .bold)
+            button.toolTip = "Immich found problems with files in your library"
         } else {
             button.title = ""
             button.toolTip = nil
@@ -242,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         version.isEnabled = false
 
         addUpdateItems(to: menu)
+        addHealthItem(to: menu)
         addUploadItems(to: menu)
 
         menu.addItem(.separator())
@@ -284,6 +290,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case .idle, .checking, .failed:
             break
         }
+    }
+
+    private func addHealthItem(to menu: NSMenu) {
+        guard LibraryHealthMonitor.shared.needsAttention, let health = LibraryHealthMonitor.shared.health else { return }
+        let item = menu.addItem(withTitle: "Library problems found (\(health.problems.formatted()))…",
+                                action: #selector(openLibraryHealth), keyEquivalent: "")
+        item.target = self
+        item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Warning")
+    }
+
+    @objc private func openLibraryHealth() {
+        GalleryOpenRequest.pendingSection = .health
+        showGallery()
+        NotificationCenter.default.post(name: GalleryOpenRequest.notification, object: nil)
     }
 
     private func addUploadItems(to menu: NSMenu) {

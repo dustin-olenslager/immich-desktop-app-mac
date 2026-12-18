@@ -210,6 +210,8 @@ struct GalleryView: View {
             PhotoMapView(loader: loader, onOpen: open)
         case (.duplicates, nil):
             DuplicatesView(loader: loader, deletionBatch: deletionBatch)
+        case (.health, nil):
+            LibraryHealthView(loader: loader)
         case (.sharedLinks, nil):
             SharedLinksView(loader: loader)
         case (.locked, nil):
@@ -340,8 +342,15 @@ struct GalleryView: View {
         section = .photos
     }
 
-    /// Shows the Asset a Spotlight result, Shortcut or widget asked for, enlarged.
+    /// Shows the Asset a Spotlight result, Shortcut or widget asked for, enlarged, or the
+    /// section the menu bar asked for.
     private func openRequestedAsset() {
+        if let requested = GalleryOpenRequest.pendingSection, !operationRunning, !actionPending {
+            GalleryOpenRequest.pendingSection = nil
+            selectedIndex = nil
+            collection = nil
+            section = requested
+        }
         guard let id = GalleryOpenRequest.pendingAssetID, !operationRunning, !actionPending else { return }
         GalleryOpenRequest.pendingAssetID = nil
         searchQuery = nil
@@ -1701,5 +1710,6 @@ private struct GalleryKeyHandler: NSViewRepresentable {
 @MainActor
 enum GalleryOpenRequest {
     static var pendingAssetID: String?
+    static var pendingSection: GallerySection?
     static let notification = Notification.Name("ImmichDesktop.GalleryOpenRequest")
 }
