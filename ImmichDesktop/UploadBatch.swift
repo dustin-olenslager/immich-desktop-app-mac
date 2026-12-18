@@ -3,7 +3,8 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
-/// Owns only access to original sources, never copies or a persistent queue.
+/// Owns only access to original sources, never copies. Gallery drops are also noted in an
+/// `UploadQueueStore` until they are uploaded; other callers keep their own progress.
 @MainActor
 @Observable
 final class UploadBatch {
@@ -14,6 +15,20 @@ final class UploadBatch {
         fileprivate let source: Source?
         /// Local path of the file, when known; lets a caller tell same-named files apart.
         var sourcePath: String?
+        /// Set while the file would be tried again after a relaunch.
+        fileprivate var entryID: UUID?
+    }
+
+    /// What the batch needs from outside, so tests can run without a server.
+    struct Environment {
+        var client: () -> ImmichClient? = { ImmichClient() }
+        var begin: (ImmichClient) throws -> UploadActivity.Lease? = { try UploadActivity.begin(client: $0) }
+        var upload: (ImmichClient, URL, Progress, Date?) async throws -> AssetUploadResult = {
+            try await $0.uploadFile(at: $1, progress: $2, dateFallback: $3)
+        }
+        var recordCompletion: (ImmichClient, ImmichAsset) -> Void = {
+            UploadActivity.recordCompletion(client: $0, asset: $1)
+        }
     }
 
     /// What the server answered for one source file, keyed by its local path.
@@ -26,11 +41,15 @@ final class UploadBatch {
         let url: URL
         /// Capture date to use when the file carries none of its own (see `uploadFile`).
         let dateFallback: Date?
+        /// The note that survives a relaunch; only gallery drops have one.
+        let entry: UploadQueueStore.Entry?
         private let scoped: Bool
-        init(_ url: URL, dateFallback: Date? = nil) {
+        /// `remember` runs once access has started: a bookmark needs it.
+        init(_ url: URL, dateFallback: Date? = nil, remember: (URL) -> UploadQueueStore.Entry? = { _ in nil }) {
             self.url = url
             self.dateFallback = dateFallback
             scoped = url.startAccessingSecurityScopedResource()
+            entry = remember(url)
         }
         deinit { if scoped { url.stopAccessingSecurityScopedResource() } }
     }
@@ -74,7 +93,58 @@ final class UploadBatch {
     private var lease: UploadActivity.Lease?
     private var task: Task<Void, Never>?
     private var cancelRequested = false
+    private var keepsUnfinished = false
     private var dropGeneration = UUID()
+    private let store: UploadQueueStore
+    private let environment: Environment
+    private let createdAt = Date()
+    private var hasResumed = false
+
+    init(store: UploadQueueStore = .standard, environment: Environment = Environment()) {
+        self.store = store
+        self.environment = environment
+    }
+
+    /// Nothing is lost by quitting now: everything unfinished continues after a relaunch.
+    var resumesAfterRelaunch: Bool {
+        pendingProviders == 0 && queue.allSatisfy { $0 == nil || $0?.entry != nil }
+    }
+
+    /// Continues gallery drops an earlier run of the app did not finish. Call once, after
+    /// the Finder domain is active: activation and uploads exclude each other.
+    func resumeUnfinished() {
+        guard !hasResumed, let current = environment.client() else { return }
+        // Files dropped since launch are already queued.
+        let entries = store.entries().filter { $0.addedAt < createdAt }
+        guard !entries.isEmpty, prepare(filenames: []) else { return }
+        hasResumed = true
+        fpLog.info("Resuming \(entries.count, privacy: .public) unfinished upload(s)")
+        var sources: [Source] = []
+        for entry in entries {
+            guard entry.connectionID == current.connectionID else {
+                store.remove(entry.id)
+                failures.append(Failure(filename: entry.filename,
+                    message: "The connection changed. Drop the original file again.", source: nil, sourcePath: entry.path))
+                continue
+            }
+            do {
+                let (url, isStale) = try store.bookmarks.resolve(entry.bookmark)
+                sources.append(Source(url) { url in
+                    guard isStale, let bookmark = try? store.bookmarks.make(url) else { return entry }
+                    var fresh = entry
+                    fresh.bookmark = bookmark
+                    try? store.save(fresh)
+                    return fresh
+                })
+            } catch {
+                failures.append(Failure(filename: entry.filename,
+                    message: "The original file was not found. Reconnect its disk and reopen Immich Desktop, or drop it again.",
+                    source: nil, sourcePath: entry.path, entryID: entry.id))
+            }
+        }
+        totalCount += entries.count - sources.count
+        enqueue(sources)
+    }
 
     /// `dateFallbacks` (by local path) supply a capture date for files that have no
     /// embedded one; embedded dates always win.
@@ -100,7 +170,8 @@ final class UploadBatch {
         totalCount += providers.count
         pendingProviders += providers.count
         let generation = dropGeneration
-        for provider in providers {
+        let (store, connectionID, droppedAt) = (store, connectionID, Date())
+        for (index, provider) in providers.enumerated() {
             let name = provider.suggestedName ?? "Dropped file"
             let providerID = UUID()
             pendingNames[providerID] = name
@@ -110,7 +181,11 @@ final class UploadBatch {
                 else if let data = item as? Data { url = URL(dataRepresentation: data, relativeTo: nil) }
                 else if let string = item as? String { url = URL(string: string) }
                 else { url = nil }
-                let source = url.flatMap { $0.isFileURL ? Source($0) : nil }
+                let source = url.flatMap {
+                    $0.isFileURL ? Source($0, remember: { url in
+                        connectionID.flatMap { store.add(url, connectionID: $0, index: index, at: droppedAt) }
+                    }) : nil
+                }
                 let message = error?.localizedDescription ?? "Source unavailable. Drop the original file again."
                 Task { @MainActor in
                     guard generation == self.dropGeneration else { return }
@@ -125,8 +200,11 @@ final class UploadBatch {
         return true
     }
 
-    func cancel() {
+    /// Stopping is a decision, so nothing comes back later. Quitting keeps unfinished
+    /// gallery drops for the next launch.
+    func cancel(keepingUnfinished: Bool = false) {
         guard isRunning else { return }
+        keepsUnfinished = keepingUnfinished
         cancelRequested = true
         task?.cancel()
     }
@@ -135,7 +213,7 @@ final class UploadBatch {
 
     func retryFailures() {
         guard canRetry else { return }
-        guard let current = ImmichClient(), current.connectionID == connectionID,
+        guard let current = environment.client(), current.connectionID == connectionID,
               current.configurationVersion == configurationVersion else {
             failures = failures.map {
                 Failure(filename: $0.filename,
@@ -150,11 +228,15 @@ final class UploadBatch {
                       expectedConnectionID: connectionID,
                       expectedConfigurationVersion: configurationVersion) else { return }
         failures = unavailable
+        // A stopped batch forgot its files; they matter again now.
+        for entry in sources.compactMap(\.entry) { try? store.save(entry) }
         enqueue(sources)
     }
 
-    func dismissResult() {
+    /// `forgettingFailures` is the user's word that the failed files need no other try.
+    func dismissResult(forgettingFailures: Bool = false) {
         guard !isRunning else { return }
+        if forgettingFailures { failures.compactMap(\.entryID).forEach(store.remove) }
         failures = []
         hasResult = false
         queue = []
@@ -168,11 +250,11 @@ final class UploadBatch {
             return !cancelRequested
         }
         do {
-            guard let snapshot = ImmichClient() else { throw URLError(.userAuthenticationRequired) }
-            let lease = try UploadActivity.begin(client: snapshot)
+            guard let snapshot = environment.client() else { throw URLError(.userAuthenticationRequired) }
+            let lease = try environment.begin(snapshot)
             if let expectedConnectionID,
                snapshot.connectionID != expectedConnectionID || snapshot.configurationVersion != expectedConfigurationVersion {
-                lease.finish()
+                lease?.finish()
                 throw UploadActivity.ActivityError.connectionChanged
             }
             self.client = snapshot
@@ -198,6 +280,7 @@ final class UploadBatch {
         alreadyExistedCount = 0
         wasCancelled = false
         cancelRequested = false
+        keepsUnfinished = false
         hasResult = false
         isRunning = true
         task = Task { await self.run() }
@@ -232,8 +315,7 @@ final class UploadBatch {
                     }
                 }
                 do {
-                    let result = try await client.uploadFile(at: source.url, progress: progress,
-                                                            dateFallback: source.dateFallback)
+                    let result = try await environment.upload(client, source.url, progress, source.dateFallback)
                     observer.cancel()
                     sourceCompleted = true
                     completedCount += 1
@@ -242,7 +324,8 @@ final class UploadBatch {
                     uploadedAssetsByURL[source.url] = result.asset
                     uploadedBySource[source.url.path] = UploadedSource(asset: result.asset,
                                                                        alreadyExisted: result.alreadyExisted)
-                    UploadActivity.recordCompletion(client: client, asset: result.asset)
+                    environment.recordCompletion(client, result.asset)
+                    if let entry = source.entry { store.remove(entry.id) }
                     revision += 1
                     break
                 } catch {
@@ -260,9 +343,17 @@ final class UploadBatch {
                     let unavailable: Bool
                     if case AssetUploadError.sourceUnavailable = error { unavailable = true }
                     else { unavailable = !FileManager.default.isReadableFile(atPath: source.url.path) }
+                    // The answer for these cannot change; anything else is worth another try.
+                    var entryID = source.entry?.id
+                    switch error {
+                    case AssetUploadError.unsupportedFile, AssetUploadError.trashedDuplicate:
+                        entryID.map(store.remove)
+                        entryID = nil
+                    default: break
+                    }
                     failures.append(Failure(filename: source.url.lastPathComponent,
                         message: unavailable ? "Source unavailable. Drop the original file again." : error.localizedDescription,
-                        source: unavailable ? nil : source, sourcePath: source.url.path))
+                        source: unavailable ? nil : source, sourcePath: source.url.path, entryID: entryID))
                     break
                 }
             }
@@ -281,6 +372,7 @@ final class UploadBatch {
             // Includes the uncertain active source, which is safe to retry through
             // the client's checksum handling. Never remove any original.
             for source in queue.compactMap({ $0 }) {
+                if !keepsUnfinished, let entry = source.entry { store.remove(entry.id) }
                 failures.append(Failure(filename: source.url.lastPathComponent,
                     message: "Not completed. Retry this file, or drop it again if unavailable.", source: source,
                     sourcePath: source.url.path))

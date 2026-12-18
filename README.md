@@ -163,8 +163,11 @@ System Settings > Privacy & Security > Extensions > Sharing.
 Successful gallery upload results disappear after two seconds; failures and cancelled
 uploads remain available for review. Visible gallery tiles retry thumbnails while
 Immich processes newly uploaded originals, without needing to reopen the gallery.
-No app-managed persistent upload queue or recovery copies are retained; interrupted
-gallery uploads do not resume after relaunch. Finder owns its staging and retries.
+Files dropped on the gallery continue after a quit, crash or restart the next time
+Immich Desktop opens. It remembers where each original is, not a copy, so keep the
+originals until they are uploaded; a missing one is listed and tried again at the next
+launch. **Stop** and **Dismiss** forget the files, and files are never sent to another
+server or account than the one they were dropped for. Finder owns its staging and retries.
 Multipart encoding uses a temporary transport file, removed when the transfer ends;
 large videos therefore require additional free local disk space during upload.
 Stop or wait for unfinished gallery and Finder transfers before changing the server,

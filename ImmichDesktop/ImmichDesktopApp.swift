@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
             Task {
                 await domainActivationTask?.value
+                if !terminationInProgress { uploadBatch.resumeUnfinished() }
                 await deletionBatch.refreshCapabilities()
                 await DomainManager.signalDeletionChanges()
             }
@@ -141,6 +142,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard let event = NSAppleEventManager.shared().currentAppleEvent,
               event.eventID == kAEOpenApplication else { return false }
         return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    /// Whether the app is quitting because of a log out, restart or shutdown.
+    private static var isSystemQuitting: Bool {
+        NSAppleEventManager.shared().currentAppleEvent?
+            .attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
     }
 
     // MARK: - Status item
@@ -308,7 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
               downloadBatch.phase != .running, !copyBatch.isRunning else { return }
         uploadBatch.retryFailures()
     }
-    @objc private func dismissUploads() { uploadBatch.dismissResult() }
+    @objc private func dismissUploads() { uploadBatch.dismissResult(forgettingFailures: true) }
 
     // MARK: - Menu actions
 
@@ -356,14 +363,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             photosMigration.pause()
         }
         if uploadBatch.isRunning {
-            let alert = NSAlert()
-            alert.messageText = "Uploads in progress"
-            alert.informativeText = "Completed assets remain in your library. Unfinished gallery uploads will stop and will not resume after relaunch. A request already sent may still complete on the server. Finder transfers continue independently."
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: "Keep Uploading")
-            alert.addButton(withTitle: "Quit and Stop Uploads").hasDestructiveAction = true
-            guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
-            uploadBatch.cancel()
+            // A question would hold up a restart or log out, for nothing if no file is lost.
+            if !(Self.isSystemQuitting && uploadBatch.resumesAfterRelaunch) {
+                let alert = NSAlert()
+                alert.messageText = "Uploads in progress"
+                alert.informativeText = uploadBatch.resumesAfterRelaunch
+                    ? "Quitting pauses the uploads. Unfinished files continue the next time you open Immich Desktop, as long as the originals stay available."
+                    : "Completed assets remain in your library. Unfinished files dropped on the gallery continue the next time you open Immich Desktop; an import from a device has to be started again."
+                alert.alertStyle = .warning
+                alert.addButton(withTitle: "Keep Uploading")
+                alert.addButton(withTitle: "Pause and Quit")
+                guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+            }
+            uploadBatch.cancel(keepingUnfinished: true)
         }
         if bulkImporter.isActive {
             let alert = NSAlert()

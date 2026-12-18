@@ -4,7 +4,7 @@ status: accepted
 
 # Upload into the existing library through gallery and Finder
 
-Gallery drops and Finder drops/copy/move-paste into All Photos upload original files into the authenticated user's existing Immich library, using the server's normal storage rules and the assets' natural dates rather than introducing an upload-specific folder hierarchy. Gallery work belongs to the menu-bar app, while Finder work follows the native File Provider lifecycle; neither adds an app-managed persistent upload queue or retained recovery copies. Finder permits additions through All Photos only, retaining the existing restrictions on all other folders and on mutations of existing assets; this supersedes ADR 0002's blanket read-only Finder boundary without enabling Finder deletion.
+Gallery drops and Finder drops/copy/move-paste into All Photos upload original files into the authenticated user's existing Immich library, using the server's normal storage rules and the assets' natural dates rather than introducing an upload-specific folder hierarchy. Gallery work belongs to the menu-bar app, while Finder work follows the native File Provider lifecycle; neither retains recovery copies. (ADR 0005 later added a persistent queue for gallery drops.) Finder permits additions through All Photos only, retaining the existing restrictions on all other folders and on mutations of existing assets; this supersedes ADR 0002's blanket read-only Finder boundary without enabling Finder deletion.
 
 ## Agreed behavior
 
@@ -15,7 +15,7 @@ Gallery drops and Finder drops/copy/move-paste into All Photos upload original f
 - Refresh affected gallery and Finder data after completion without automatically navigating to the uploaded date, resetting browsing position, or clearing gallery selection.
 - Existing non-trashed duplicates count as Already in library, not failures or additional assets. Trashed duplicates require attention: do not restore them automatically or treat them as successful moves.
 - Gallery uploads continue when the gallery closes. Progress and per-file failures remain accessible from the menu-bar app.
-- Gallery quit with unfinished work offers Keep uploading or Quit and stop uploads. Completed assets remain; unfinished gallery work does not resume after relaunch. Finder transfers may continue independently of the app, with macOS-managed local content and retry behavior.
+- Gallery quit with unfinished work offers Keep uploading or Pause and quit. Completed assets remain; unfinished gallery work resumes after relaunch (ADR 0005). Finder transfers may continue independently of the app, with macOS-managed local content and retry behavior.
 - Retry temporary outages automatically; surface authentication/permission errors and rejected files for explicit action. Retry uncertain transfers using checksum-based duplicate handling, without creating additional assets.
 - Files succeed or fail independently. Continue other files after a failure and offer retry of failed files only. If an original source becomes unavailable, report the failure and require the user to drop it again.
 - Cancellation stops pending work and interrupts active work where possible, without deleting completed assets. An in-flight request can still complete on the server.

@@ -1150,7 +1150,7 @@ struct GalleryView: View {
                         uploadBatch.retryFailures()
                     }
                     .disabled(!uploadBatch.canRetry || !operationsIdle || actionPending)
-                    Button("Dismiss") { uploadBatch.dismissResult() }
+                    Button("Dismiss") { uploadBatch.dismissResult(forgettingFailures: true) }
                 }
             }
             .frame(maxWidth: 620, alignment: .leading)
