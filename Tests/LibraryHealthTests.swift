@@ -74,6 +74,16 @@ final class LibraryHealthTests: XCTestCase {
         XCTAssertTrue(other.needsAttention)
     }
 
+    func testReadsWhetherTheServerIsStillChecking() throws {
+        func queue(_ active: Int, _ waiting: Int) -> Data {
+            Data(#"{"backupDatabase":{"x":1},"integrityCheck":{"jobCounts":{"active":\#(active),"waiting":\#(waiting),"delayed":0,"failed":2,"completed":9,"paused":0}}}"#.utf8)
+        }
+        XCTAssertTrue(try HealthQueue.isBusy(queue(1, 0)))
+        XCTAssertTrue(try HealthQueue.isBusy(queue(0, 3)))
+        XCTAssertFalse(try HealthQueue.isBusy(queue(0, 0)), "failed jobs are over")
+        XCTAssertThrowsError(try HealthQueue.isBusy(Data("{}".utf8)))
+    }
+
     func testDecodesReportItems() throws {
         let json = #"[{"id":"1","type":"missing_file","path":"/data/a/IMG_1.jpg","assetId":"a","fileAssetId":null},{"id":"2","type":"missing_file","path":"/data/t/x.webp","fileAssetId":"a"},{"id":"3","type":"missing_file","path":"/p"}]"#
         let items = try JSONDecoder().decode([HealthReportItem].self, from: Data(json.utf8))

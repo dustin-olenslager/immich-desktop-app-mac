@@ -70,11 +70,14 @@ struct LibraryHealthView: View {
             .labelsHidden()
             .fixedSize()
             Text(kind == .missing
-                 ? "The library lists these files, but they are not on the server's disk."
-                 : "These files are not what was uploaded.")
+                 ? "At the last nightly check, these files were listed in the library but not on the server's disk."
+                 : "At the last nightly check, these files were not what was uploaded.")
                 .font(.callout).foregroundStyle(.secondary).lineLimit(2)
             Spacer()
-            if isChecking { ProgressView().controlSize(.small) }
+            if isChecking {
+                ProgressView().controlSize(.small)
+                Text("The server is checking…").font(.callout).foregroundStyle(.secondary)
+            }
             Button("Check These Again") { Task { await recheck() } }
                 .disabled(isChecking)
                 .help("The server looks at the listed files again, and repaired ones leave the list. New problems are found by its nightly check.")
@@ -106,19 +109,18 @@ struct LibraryHealthView: View {
         } catch { failure = error.localizedDescription }
     }
 
-    /// The server works in the background, so wait until the numbers stop moving.
+    /// The server works in the background; idle twice in a row means no job is about to start.
     private func recheck() async {
         guard let client = loader.client else { return }
         isChecking = true
         defer { isChecking = false }
         do {
             try await client.recheckReportedFiles()
-            var (last, unchanged) = (monitor.health, 0)
-            for _ in 0..<60 where unchanged < 4 {
-                try await Task.sleep(for: .seconds(3))
+            var idle = 0
+            while idle < 2 {
+                try await Task.sleep(for: .seconds(2))
+                idle = try await client.isCheckingFiles() ? 0 : idle + 1
                 try await monitor.check()
-                unchanged = monitor.health == last ? unchanged + 1 : 0
-                last = monitor.health
             }
             await load()
         } catch is CancellationError {

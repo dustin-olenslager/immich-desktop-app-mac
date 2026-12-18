@@ -35,7 +35,7 @@ enum GallerySection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .photos: "photo.on.rectangle"
-        case .recentlyAdded: "clock.badge.plus"
+        case .recentlyAdded: "photo.badge.plus"
         case .videos: "video"
         case .livePhotos: "livephoto"
         case .explore: "sparkle.magnifyingglass"

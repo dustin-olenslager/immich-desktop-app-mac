@@ -279,7 +279,8 @@ gets worse than what you last saw. **Check These Again** has the server look at 
 listed files once more, for example after restoring them. Nothing is changed or deleted.
 
 Needs a server with integrity checks (Immich 3.3 has them, switched on by default) and an
-administrator's key with the `maintenance` permission, plus `job.create` for checking again.
+administrator's key with the `maintenance` permission, plus `job.create` and
+`job.read` for checking again.
 
 ### Reviewing duplicates
 

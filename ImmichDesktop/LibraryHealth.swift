@@ -38,6 +38,20 @@ struct HealthReportItem: Decodable, Identifiable, Equatable {
     var isOriginal: Bool { fileAssetId == nil }
 }
 
+enum HealthQueue {
+    static func isBusy(_ jobs: Data) throws -> Bool {
+        struct Queue: Decodable {
+            struct Counts: Decodable { let active: Int; let waiting: Int; let delayed: Int }
+            let jobCounts: Counts
+        }
+        struct Queues: Decodable { let integrityCheck: Queue? }
+        guard let counts = try JSONDecoder().decode(Queues.self, from: jobs).integrityCheck?.jobCounts else {
+            throw LibraryHealthError.unavailable
+        }
+        return counts.active + counts.waiting + counts.delayed > 0
+    }
+}
+
 enum LibraryHealthError: LocalizedError {
     case unavailable
     var errorDescription: String? {
@@ -73,6 +87,11 @@ extension ImmichClient {
             req.httpBody = try JSONSerialization.data(withJSONObject: ["name": name])
             _ = try await healthData(req)
         }
+    }
+
+    /// Whether the server still works on its checks; a few hundred videos take minutes.
+    func isCheckingFiles() async throws -> Bool {
+        try HealthQueue.isBusy(await healthData(request("jobs")))
     }
 
     private func healthData(_ req: URLRequest) async throws -> Data {
