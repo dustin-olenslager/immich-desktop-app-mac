@@ -24,6 +24,8 @@ struct ImmichAlbum: Codable, Identifiable {
     let assetCount: Int?
     var albumThumbnailAssetId: String? = nil
     var updatedAt: String? = nil
+    /// Owner first, then everyone the album is shared with (GET /albums).
+    var albumUsers: [ImmichAlbumMember]? = nil
 }
 
 // Fields added after the first four are `var … = nil`: Codable still decodes them, the

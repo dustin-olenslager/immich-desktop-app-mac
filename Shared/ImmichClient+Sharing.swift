@@ -1,0 +1,181 @@
+import Foundation
+
+/// A person on the same Immich server (GET /users, and inside albums, partners, comments).
+struct ImmichUser: Codable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let email: String
+    var avatarColor: String? = nil
+}
+
+/// A partner (GET /partners). `inTimeline` is whether *their* photos show in *my* timeline.
+struct ImmichPartner: Codable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let email: String
+    var avatarColor: String? = nil
+    var inTimeline: Bool? = nil
+}
+
+enum PartnerDirection: String {
+    /// People whose photos I share with.
+    case sharedBy = "shared-by"
+    /// People who share their photos with me.
+    case sharedWith = "shared-with"
+}
+
+enum AlbumRole: String, Codable, CaseIterable {
+    case owner, editor, viewer
+
+    var label: String {
+        switch self {
+        case .owner: "Owner"
+        case .editor: "Can add photos"
+        case .viewer: "View only"
+        }
+    }
+}
+
+struct ImmichAlbumMember: Codable, Identifiable, Equatable {
+    let role: AlbumRole
+    let user: ImmichUser
+    var id: String { user.id }
+}
+
+/// A comment or like on an album or on one photo in it (GET /activities).
+struct ImmichActivity: Codable, Identifiable, Equatable {
+    let id: String
+    let type: String            // comment | like
+    let createdAt: String
+    var comment: String? = nil
+    var assetId: String? = nil
+    let user: ImmichUser
+
+    var isComment: Bool { type == "comment" }
+    var date: Date? { ImmichSharedLink.parseDate(createdAt) }
+}
+
+struct ActivityCounts: Codable, Equatable {
+    let comments: Int
+    let likes: Int
+}
+
+extension ImmichClient {
+    // MARK: Reading
+
+    func users() async throws -> [ImmichUser] {
+        try await getJSON("users")
+    }
+
+    func partners(_ direction: PartnerDirection) async throws -> [ImmichPartner] {
+        try await getJSON("partners?direction=\(direction.rawValue)")
+    }
+
+    func albumMembers(albumID: String) async throws -> [ImmichAlbumMember] {
+        struct Info: Decodable { let albumUsers: [ImmichAlbumMember]? }
+        let info: Info = try await getJSON("albums/\(albumID)")
+        return info.albumUsers ?? []
+    }
+
+    /// Albums that are shared with others, or shared with me.
+    func sharedAlbums() async throws -> [ImmichAlbum] {
+        try await getJSON("albums?shared=true")
+    }
+
+    /// Comments and likes on an album, oldest first; pass `assetID` for one photo.
+    func activities(albumID: String, assetID: String? = nil) async throws -> [ImmichActivity] {
+        var path = "activities?albumId=\(albumID)"
+        if let assetID { path += "&assetId=\(assetID)&level=asset" }
+        return try await getJSON(path)
+    }
+
+    func activityCounts(albumID: String, assetID: String? = nil) async throws -> ActivityCounts {
+        var path = "activities/statistics?albumId=\(albumID)"
+        if let assetID { path += "&assetId=\(assetID)" }
+        return try await getJSON(path)
+    }
+
+    /// Ids of a partner's timeline photos, newest first, read month by month.
+    /// `limit` stops the walk early so a huge library does not stall the page.
+    func partnerAssetIDs(userID: String, limit: Int = 5000) async throws -> [String] {
+        let buckets: [ImmichTimeBucket] = try await getJSON("timeline/buckets?userId=\(userID)&visibility=timeline")
+        var ids: [String] = []
+        for bucket in buckets {
+            guard ids.count < limit else { break }
+            let month: PartnerBucket = try await getJSON(
+                "timeline/bucket?userId=\(userID)&visibility=timeline&timeBucket=\(Self.queryEncoded(bucket.timeBucket))")
+            ids += month.id
+        }
+        return Array(ids.prefix(limit))
+    }
+
+    // MARK: Changing things other people see — only ever called from a button press
+
+    func addPartner(userID: String) async throws {
+        _ = try await sendReportingErrors("partners", method: "POST",
+            body: try JSONSerialization.data(withJSONObject: ["sharedWithId": userID]))
+    }
+
+    func removePartner(userID: String) async throws {
+        _ = try await sendReportingErrors("partners/\(userID)", method: "DELETE", body: nil)
+    }
+
+    func setPartnerInTimeline(userID: String, _ value: Bool) async throws {
+        _ = try await sendReportingErrors("partners/\(userID)", method: "PUT",
+            body: try JSONSerialization.data(withJSONObject: ["inTimeline": value]))
+    }
+
+    func addAlbumMembers(albumID: String, userIDs: [String], role: AlbumRole) async throws {
+        let users = userIDs.map { ["userId": $0, "role": role.rawValue] }
+        _ = try await sendReportingErrors("albums/\(albumID)/users", method: "PUT",
+            body: try JSONSerialization.data(withJSONObject: ["albumUsers": users]))
+    }
+
+    func setAlbumMemberRole(albumID: String, userID: String, role: AlbumRole) async throws {
+        _ = try await sendReportingErrors("albums/\(albumID)/user/\(userID)", method: "PUT",
+            body: try JSONSerialization.data(withJSONObject: ["role": role.rawValue]))
+    }
+
+    func removeAlbumMember(albumID: String, userID: String) async throws {
+        _ = try await sendReportingErrors("albums/\(albumID)/user/\(userID)", method: "DELETE", body: nil)
+    }
+
+    func postComment(albumID: String, assetID: String? = nil, text: String) async throws -> ImmichActivity {
+        var body: [String: Any] = ["albumId": albumID, "type": "comment", "comment": text]
+        if let assetID { body["assetId"] = assetID }
+        let data = try await sendReportingErrors("activities", method: "POST",
+            body: try JSONSerialization.data(withJSONObject: body))
+        return try JSONDecoder().decode(ImmichActivity.self, from: data)
+    }
+
+    func deleteActivity(id: String) async throws {
+        _ = try await sendReportingErrors("activities/\(id)", method: "DELETE", body: nil)
+    }
+
+    // MARK: Plumbing
+
+    static func queryEncoded(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value
+    }
+
+    private func getJSON<T: Decodable>(_ path: String) async throws -> T {
+        let (data, response) = try await session.data(for: request(path))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+}
+
+/// The columnar answer of GET /timeline/bucket; only the ids matter here.
+struct PartnerBucket: Decodable { let id: [String] }
+
+extension Array where Element == ImmichAlbumMember {
+    /// Short line for an album card: "Shared with Ana, Ben and 2 more".
+    var sharedWithSummary: String? {
+        let others = filter { $0.role != .owner }
+        guard !others.isEmpty else { return nil }
+        let names = others.prefix(2).map(\.user.name)
+        let rest = others.count - names.count
+        return "Shared with " + (rest > 0 ? names.joined(separator: ", ") + " and \(rest) more"
+                                 : names.joined(separator: " and "))
+    }
+}

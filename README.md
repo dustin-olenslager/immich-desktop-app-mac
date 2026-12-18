@@ -529,6 +529,10 @@ which is unreliable for App Groups on macOS.
    Optionally grant **`asset.upload`** for uploads, **`asset.delete`** for gallery
    deletion and **`asset.update`** for favoriting and archiving in the gallery;
    existing read-only keys remain valid for browsing and downloading.
+   The **Family** page and album members and comments use `partner.read`, `user.read` and
+   `activity.read`; changing them needs `partner.create`, `partner.update`, `partner.delete`,
+   `albumUser.create`, `albumUser.update`, `albumUser.delete`, `activity.create` and
+   `activity.delete`. Nothing is sent to other people until you confirm it.
    No additional key-management permission is required. Upload requests adapt the
    required multipart fields to pre-v3 and v3 servers; checksum checks use `asset.upload`.
 

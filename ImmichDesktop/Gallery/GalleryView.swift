@@ -17,6 +17,7 @@ struct GalleryView: View {
     @State private var externalEditor = ExternalEditor()
     @State private var captionBatch = CaptionBatch()
     @State private var shareRequest: ShareRequest?
+    @State private var membersAlbum: ImmichAlbum?
     @State private var selectedAssetID: String?
     @State private var scrollPosition: String?
     /// The keyboard cursor in the grid: arrow keys move it, Space or Return opens it.
@@ -171,6 +172,11 @@ struct GalleryView: View {
                 ShareLinkSheet(request: request, client: client) { shareRequest = nil }
             }
         }
+        .sheet(item: $membersAlbum) { album in
+            if let client = loader.client {
+                AlbumSharingSheet(album: album, client: client) { membersAlbum = nil }
+            }
+        }
         .alert("Couldn't Update Assets", isPresented: Binding(
             get: { updateError != nil }, set: { if !$0 { updateError = nil } })) {
             Button("OK") {}
@@ -197,7 +203,9 @@ struct GalleryView: View {
     private var detail: some View {
         switch (section, collection) {
         case (.albums, nil):
-            AlbumsGrid(loader: loader, onOpen: open, onShare: { shareRequest = $0 })
+            AlbumsGrid(loader: loader, onOpen: open, onShare: { shareRequest = $0 }, onMembers: { membersAlbum = $0 })
+        case (.family, nil):
+            FamilyView(loader: loader, onOpen: open)
         case (.explore, nil):
             ExploreView(loader: loader, onOpen: open)
         case (.people, nil):

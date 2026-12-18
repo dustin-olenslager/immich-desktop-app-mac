@@ -1,0 +1,50 @@
+import XCTest
+@testable import ImmichDesktop
+
+final class FamilySharingTests: XCTestCase {
+    private func decode<T: Decodable>(_ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+    }
+
+    func testAlbumListShowsWhoItIsSharedWith() throws {
+        let albums: [ImmichAlbum] = try decode(#"""
+        [{"id":"a","albumName":"Trip","assetCount":2,"shared":true,"albumUsers":[
+          {"role":"owner","user":{"id":"1","name":"Me","email":"m@x","avatarColor":"primary"}},
+          {"role":"editor","user":{"id":"2","name":"Ana","email":"a@x"}},
+          {"role":"viewer","user":{"id":"3","name":"Ben","email":"b@x"}},
+          {"role":"viewer","user":{"id":"4","name":"Cy","email":"c@x"}}]},
+         {"id":"b","albumName":"Mine","assetCount":1,"albumUsers":[
+          {"role":"owner","user":{"id":"1","name":"Me","email":"m@x"}}]}]
+        """#)
+        XCTAssertEqual(albums[0].albumUsers?.sharedWithSummary, "Shared with Ana, Ben and 1 more")
+        XCTAssertNil(albums[1].albumUsers?.sharedWithSummary)
+        XCTAssertEqual(albums[0].albumUsers?[1].role.label, "Can add photos")
+    }
+
+    func testOlderAlbumJSONWithoutMembersStillDecodes() throws {
+        let album: ImmichAlbum = try decode(#"{"id":"a","albumName":"Old","assetCount":3}"#)
+        XCTAssertNil(album.albumUsers)
+    }
+
+    func testDecodesCommentsAndPartners() throws {
+        let acts: [ImmichActivity] = try decode(#"""
+        [{"id":"c1","type":"comment","comment":"Lovely","createdAt":"2026-12-10T10:00:00.000Z","assetId":null,
+          "user":{"id":"2","name":"Ana","email":"a@x"}},
+         {"id":"c2","type":"like","createdAt":"2026-12-10T11:00:00.000Z","user":{"id":"3","name":"Ben","email":"b@x"}}]
+        """#)
+        XCTAssertTrue(acts[0].isComment)
+        XCTAssertFalse(acts[1].isComment)
+        XCTAssertNotNil(acts[0].date)
+        let partners: [ImmichPartner] = try decode(#"[{"id":"2","name":"Ana","email":"a@x","inTimeline":true}]"#)
+        XCTAssertEqual(partners.first?.inTimeline, true)
+    }
+
+    func testBucketIDsDecodeFromColumnarAnswer() throws {
+        let bucket: PartnerBucket = try decode(#"{"id":["x","y"],"ratio":[1,1],"ownerId":["p","p"]}"#)
+        XCTAssertEqual(bucket.id, ["x", "y"])
+    }
+
+    func testBucketDateIsEncodedInTheQuery() {
+        XCTAssertEqual(ImmichClient.queryEncoded("2024-03-01T00:00:00.000Z"), "2024%2D03%2D01T00%3A00%3A00%2E000Z")
+    }
+}
