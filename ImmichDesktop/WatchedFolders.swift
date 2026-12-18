@@ -103,6 +103,17 @@ enum FolderScanner {
         return found.sorted { $0.modified < $1.modified }
     }
 
+    /// Events may tell of changes from just before watching began, and keep calling a
+    /// folder new long after it was made. Arriving in its folder counts as a change.
+    static func changed(_ path: String, since date: Date) -> Bool {
+        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [
+            .isDirectoryKey, .contentModificationDateKey, .addedToDirectoryDateKey]) else { return true }
+        guard let added = values.addedToDirectoryDate else { return true }
+        // A folder is modified whenever anything in it is; that does not make it new.
+        let modified = values.isDirectory == true ? nil : values.contentModificationDate
+        return max(added, modified ?? added) >= date
+    }
+
     /// Whether a changed path belongs to the watched folder, by the same rules as a scan.
     static func covers(_ path: String, root: String, includingSubfolders: Bool) -> Bool {
         guard path.hasPrefix(root + "/") else { return false }

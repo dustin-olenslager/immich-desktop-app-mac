@@ -44,6 +44,7 @@ final class WatchedFolderBackup {
         let url: URL
         let stream: FSEventStreamRef
         let sink: Sink
+        let since: Date
     }
 
     private struct QueuedFile {
@@ -243,9 +244,10 @@ final class WatchedFolderBackup {
             fpLog.error("FSEventStreamCreate failed for \(folder.displayName, privacy: .public)")
             return
         }
+        let since = Date()
         FSEventStreamSetDispatchQueue(stream, .main)
         FSEventStreamStart(stream)
-        active[folder.id] = Active(url: resolved, stream: stream, sink: sink)
+        active[folder.id] = Active(url: resolved, stream: stream, sink: sink, since: since)
         fpLog.info("Watching \(folder.displayName, privacy: .public)")
 
         scan(folder, modifiedAfter: folder.watermark) { [weak self] found in
@@ -269,14 +271,15 @@ final class WatchedFolderBackup {
     }
 
     private func handleEvents(folderID: UUID, root: String, events: [Event]) {
-        guard let folder = folders.first(where: { $0.id == folderID }) else { return }
+        guard let folder = folders.first(where: { $0.id == folderID }), let since = active[folderID]?.since else { return }
         let recursive = folder.includesSubfolders == true
         for event in events {
             if event.needsScan {
                 scan(folder, modifiedAfter: folder.watermark) { [weak self] found in
                     for candidate in found { self?.note(candidate.url.path, folderID: folderID) }
                 }
-            } else if FolderScanner.covers(event.path, root: root, includingSubfolders: recursive) {
+            } else if FolderScanner.covers(event.path, root: root, includingSubfolders: recursive),
+                      FolderScanner.changed(event.path, since: since) {
                 if event.isNewFolder {
                     guard recursive, FileManager.default.fileExists(atPath: event.path),
                           FolderScanner.covers(event.path + "/x", root: root, includingSubfolders: true) else { continue }

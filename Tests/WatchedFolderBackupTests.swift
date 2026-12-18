@@ -138,6 +138,16 @@ final class WatchedFolderBackupTests: XCTestCase {
         XCTAssertEqual(server.names, ["yes.jpg"])
     }
 
+    func testFilesFromJustBeforeWatchingAreNotNew() async throws {
+        try write("sub/before.jpg"); try write("top.jpg")
+        XCTAssertNotNil(backup.add(root, includingSubfolders: true))
+        try await Task.sleep(for: .milliseconds(500))
+        try write("sub/after.jpg")   // an old photo copied in now
+        try await wait("copied file") { !self.server.names.isEmpty }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(server.names, ["after.jpg"])
+    }
+
     func testPartsNeverSplitFilesWithOneDate() {
         let dates = [1, 2, 2, 2, 3].map { Date(timeIntervalSince1970: $0) }
         var files = ExistingFiles(dates.enumerated().map { .init(url: URL(fileURLWithPath: "/\($0)"), modified: $1) })
