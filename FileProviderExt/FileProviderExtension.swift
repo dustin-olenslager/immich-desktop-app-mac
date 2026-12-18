@@ -37,7 +37,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     progress.completedUnitCount = 1
                 }
             } catch {
-                completionHandler(nil, error)
+                completionHandler(nil, error.fileProviderSupported)
             }
         }
         progress.cancellationHandler = { task.cancel() }
@@ -137,7 +137,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     do { try FileManager.default.removeItem(at: downloadedURL) }
                     catch { fpLog.error("Discarding stale fetched content failed: \(error.localizedDescription, privacy: .public)") }
                 }
-                completionHandler(nil, nil, error)
+                fpLog.error("fetch \(id.value, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                completionHandler(nil, nil, error.fileProviderSupported)
             }
         }
         progress.cancellationHandler = { task.cancel() }
@@ -185,7 +186,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                                 }
                             } catch {
                                 if !Task.isCancelled {
-                                    perThumbnailCompletionHandler(identifier, nil, error)
+                                    perThumbnailCompletionHandler(identifier, nil, error.fileProviderSupported)
                                 }
                             }
                         }

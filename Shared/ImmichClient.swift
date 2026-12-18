@@ -308,8 +308,10 @@ struct ImmichClient {
         let path = edited ? "assets/\(id)/original?edited=true" : "assets/\(id)/original"
         let (temporaryURL, response) = try await URLSession.shared.download(for: request(path))
         defer { try? FileManager.default.removeItem(at: temporaryURL) }
-        guard let statusCode = (response as? HTTPURLResponse)?.statusCode,
-              (200...299).contains(statusCode) else {
+        let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // The server still lists an Asset whose original is gone from its storage.
+        if statusCode == 404 { throw URLError(.fileDoesNotExist) }
+        guard (200...299).contains(statusCode) else {
             throw URLError(.badServerResponse)
         }
         try Task.checkCancellation()

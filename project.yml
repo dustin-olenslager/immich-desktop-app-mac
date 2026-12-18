@@ -121,6 +121,23 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.kartax.ImmichDesktopTests
         GENERATE_INFOPLIST_FILE: YES
+
+  # The extension cannot be imported by a test bundle, so its sources are compiled in.
+  FileProviderTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - FileProviderTests
+      - path: FileProviderExt
+        excludes:
+          - FileProviderExtension.swift
+          - Info.plist
+          - "*.entitlements"
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.kartax.ImmichDesktopFileProviderTests
+        GENERATE_INFOPLIST_FILE: YES
 # Explicit, runnable scheme for the app so it survives regeneration and Xcode
 # always knows what to launch (avoids the "Choose an app to run" dialog).
 schemes:
@@ -133,5 +150,6 @@ schemes:
     test:
       targets:
         - name: DownloadBatchTests
+        - name: FileProviderTests
     archive:
       config: Release

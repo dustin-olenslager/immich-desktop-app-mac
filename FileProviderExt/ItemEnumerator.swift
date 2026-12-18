@@ -121,9 +121,8 @@ final class ItemEnumerator: NSObject, NSFileProviderEnumerator {
                 try await self.cache.withRequest {
                 try await self.refreshUploadHierarchyIfNeeded()
                 if self.container == .workingSet {
-                    let items = try await self.cache.workingSetItems()
-                    try await self.report(items, to: observer)
-                    observer.finishEnumerating(upTo: nil)
+                    let nextPage = try await self.enumerateWorkingSet(for: observer, startingAt: page)
+                    observer.finishEnumerating(upTo: nextPage)
                     return
                 }
                 try self.checkCancellation()
@@ -255,7 +254,7 @@ final class ItemEnumerator: NSObject, NSFileProviderEnumerator {
                 fpLog.error(
                     "enumerate \(self.container.rawValue, privacy: .public) ERROR: \(error.localizedDescription, privacy: .public)"
                 )
-                observer.finishEnumeratingWithError(error)
+                observer.finishEnumeratingWithError(error.fileProviderSupported)
             }
         }
         setActiveTask(task)
@@ -314,7 +313,7 @@ final class ItemEnumerator: NSObject, NSFileProviderEnumerator {
                 }
             } catch {
                 if self.wasCancelled(error) { return }
-                observer.finishEnumeratingWithError(error)
+                observer.finishEnumeratingWithError(error.fileProviderSupported)
             }
         }
         setActiveTask(task)
@@ -350,6 +349,29 @@ final class ItemEnumerator: NSObject, NSFileProviderEnumerator {
             _ = try await cache.recordUpload(asset)
         }
         try await cache.finishUploadHierarchyRefresh()
+    }
+
+    private static let workingSetPagePrefix = "immich-working-set:1:"
+
+    private func enumerateWorkingSet(
+        for observer: NSFileProviderEnumerationObserver,
+        startingAt page: NSFileProviderPage
+    ) async throws -> NSFileProviderPage? {
+        var cursor: Int64?
+        if !Self.isInitialPage(page) {
+            guard let value = String(data: page.rawValue, encoding: .utf8),
+                  value.hasPrefix(Self.workingSetPagePrefix),
+                  let position = Int64(value.dropFirst(Self.workingSetPagePrefix.count)) else {
+                throw NSFileProviderError(.pageExpired)
+            }
+            cursor = position
+        }
+        let result = try await cache.workingSetPage(
+            after: cursor, size: Self.pageSize(forSuggestedSize: observer.suggestedPageSize))
+        try await report(result.items, to: observer)
+        return result.nextCursor.map {
+            NSFileProviderPage(rawValue: Data("\(Self.workingSetPagePrefix)\($0)".utf8))
+        }
     }
 
     private func enumeratePotentiallyGroupedAssets(
