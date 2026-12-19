@@ -625,6 +625,15 @@ struct GalleryView: View {
                 Label("Copy", systemImage: "doc.on.doc")
             }
             .disabled(!operationsIdle || actionPending)
+            if canUpdateAssets, model.source != .trash {
+                let targets = model.isSelected(asset.id) ? model.selectedAssets : [asset]
+                let hidden = model.source == .archive
+                Button {
+                    apply(.archive(!hidden), to: targets)
+                } label: {
+                    Label(hidden ? "Unhide" : "Hide Photo", systemImage: hidden ? "eye" : "eye.slash")
+                }
+            }
             if let stack = asset.stack, stack.assetCount > 1 {
                 Button {
                     openStack(stack)
@@ -956,12 +965,12 @@ struct GalleryView: View {
             Button {
                 apply(.archive(!unarchive), to: selected)
             } label: {
-                Image(systemName: unarchive ? "archivebox.fill" : "archivebox")
+                Image(systemName: unarchive ? "eye.slash.fill" : "eye.slash")
             }
             .buttonStyle(.plain)
             .disabled(!canUpdateAssets)
-            .accessibilityLabel(unarchive ? "Unarchive selected Assets" : "Archive selected Assets")
-            .help((unarchive ? "Unarchive selected Assets" : "Archive selected Assets") + updateHelpSuffix)
+            .accessibilityLabel(unarchive ? "Unhide selected Assets" : "Hide selected Assets")
+            .help((unarchive ? "Unhide selected Assets" : "Hide selected Assets") + updateHelpSuffix)
             addToAlbumMenu
             tagMenu
             Button {
