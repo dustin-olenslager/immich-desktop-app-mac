@@ -24,6 +24,8 @@ struct PeopleView: View {
     @State private var mergeSource: ImmichPerson?
     @State private var pendingMerge: (source: ImmichPerson, target: ImmichPerson)?
     @State private var faceVersion = 0
+    @State private var birthdayPerson: ImmichPerson?
+    @State private var birthdayDraft = Date()
 
     private var named: [ImmichPerson] { people.filter { !($0.name ?? "").isEmpty } }
 
@@ -34,7 +36,7 @@ struct PeopleView: View {
         case .hidden: people.filter { $0.isHidden == true }
         }
         let query = search.trimmingCharacters(in: .whitespaces)
-        guard !query.isEmpty else { return base }
+        guard !query.isEmpty else { return PersonBirthday.favoritesFirst(base) }
         return base.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
     }
 
@@ -93,6 +95,16 @@ struct PeopleView: View {
             RenameSheet(name: person.name ?? "") { name in
                 renaming = nil
                 if let name { commitName(name, for: person) }
+            }
+        }
+        .sheet(item: $birthdayPerson) { person in
+            BirthdaySheet(name: person.name ?? "this person", current: PersonBirthday.date(person.birthDate)) { result in
+                birthdayPerson = nil
+                switch result {
+                case .set(let date): setBirthday(date, for: person)
+                case .clear: setBirthday(nil, for: person)
+                case .cancel: break
+                }
             }
         }
         .sheet(item: $mergeSource) { source in
@@ -165,6 +177,10 @@ struct PeopleView: View {
             Button(name.isEmpty ? "Name…" : "Rename…") { renaming = person }
             Button("Merge Into…") { mergeSource = person }
                 .disabled(named.filter { $0.id != person.id }.isEmpty)
+            Button(person.isFavorite == true ? "Remove from Favorites" : "Add to Favorites") {
+                setFavorite(person.isFavorite != true, for: person)
+            }
+            Button("Birthday…") { birthdayPerson = person }
             Button(person.isHidden == true ? "Show" : "Hide") { setHidden(person.isHidden != true, for: person) }
         }
     }
@@ -228,8 +244,9 @@ struct PeopleView: View {
             do {
                 try await client.updatePerson(id: person.id, name: name)
                 drafts[person.id] = nil
-                replace(person.id, with: ImmichPerson(id: person.id, name: name,
-                                                      numberOfAssets: person.numberOfAssets, isHidden: person.isHidden))
+                var updated = person
+                updated.name = name
+                replace(person.id, with: updated)
                 failure = nil
             } catch {
                 failure = "Couldn't rename: \(error.localizedDescription)"
@@ -242,8 +259,40 @@ struct PeopleView: View {
         Task {
             do {
                 try await client.updatePerson(id: person.id, isHidden: hidden)
-                replace(person.id, with: ImmichPerson(id: person.id, name: person.name,
-                                                      numberOfAssets: person.numberOfAssets, isHidden: hidden))
+                var updated = person
+                updated.isHidden = hidden
+                replace(person.id, with: updated)
+                failure = nil
+            } catch {
+                failure = "Couldn't update: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func setFavorite(_ favorite: Bool, for person: ImmichPerson) {
+        guard let client = loader.client else { return }
+        Task {
+            do {
+                try await client.updatePerson(id: person.id, isFavorite: favorite)
+                var updated = person
+                updated.isFavorite = favorite
+                replace(person.id, with: updated)
+                failure = nil
+            } catch {
+                failure = "Couldn't update: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func setBirthday(_ date: Date?, for person: ImmichPerson) {
+        guard let client = loader.client else { return }
+        let text = date.map { PersonBirthday.string($0) } ?? ""
+        Task {
+            do {
+                try await client.updatePerson(id: person.id, birthDate: text)
+                var updated = person
+                updated.birthDate = text.isEmpty ? nil : text
+                replace(person.id, with: updated)
                 failure = nil
             } catch {
                 failure = "Couldn't update: \(error.localizedDescription)"
@@ -321,5 +370,59 @@ private struct MergePicker: View {
             HStack { Spacer(); Button("Cancel") { done(nil) }.keyboardShortcut(.cancelAction) }
         }
         .padding()
+    }
+}
+
+/// A birthday as Immich stores it: "YYYY-MM-DD", no time.
+enum PersonBirthday {
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    static func string(_ date: Date) -> String { formatter.string(from: date) }
+
+    static func date(_ text: String?) -> Date? {
+        guard let text, !text.isEmpty else { return nil }
+        return formatter.date(from: String(text.prefix(10)))
+    }
+
+    /// Favorites first, keeping the given order within each group.
+    static func favoritesFirst(_ people: [ImmichPerson]) -> [ImmichPerson] {
+        people.filter { $0.isFavorite == true } + people.filter { $0.isFavorite != true }
+    }
+}
+
+struct BirthdaySheet: View {
+    enum Result { case set(Date), clear, cancel }
+
+    let name: String
+    let current: Date?
+    let done: (Result) -> Void
+    @State private var date: Date
+
+    init(name: String, current: Date?, done: @escaping (Result) -> Void) {
+        self.name = name
+        self.current = current
+        self.done = done
+        _date = State(initialValue: current ?? Calendar.current.date(byAdding: .year, value: -30, to: Date()) ?? Date())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Birthday of \(name)").font(.headline)
+            DatePicker("Born", selection: $date, in: ...Date(), displayedComponents: .date)
+            HStack {
+                if current != nil { Button("Remove Birthday", role: .destructive) { done(.clear) } }
+                Spacer()
+                Button("Cancel", role: .cancel) { done(.cancel) }.keyboardShortcut(.cancelAction)
+                Button("Save") { done(.set(date)) }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 340)
     }
 }

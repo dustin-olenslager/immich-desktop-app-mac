@@ -369,6 +369,8 @@ struct ImmichClient {
             // Since v3 the search defaults to any visibility (archived, hidden, …);
             // pin it to keep the timeline showing only timeline-visible assets.
             "visibility": "timeline",
+            // Stacks show as their cover; the rest open from the cover's menu.
+            "withStacked": true,
         ]
         if let takenBefore { body["takenBefore"] = takenBefore }
         if withExif { body["withExif"] = true }
@@ -667,10 +669,14 @@ struct ImmichClient {
         return try JSONDecoder().decode(Statistics.self, from: data).assets
     }
 
-    func updatePerson(id: String, name: String? = nil, isHidden: Bool? = nil) async throws {
+    /// `birthDate` is "YYYY-MM-DD"; an empty string clears it.
+    func updatePerson(id: String, name: String? = nil, isHidden: Bool? = nil,
+                      isFavorite: Bool? = nil, birthDate: String? = nil) async throws {
         var body: [String: Any] = [:]
         if let name { body["name"] = name }
         if let isHidden { body["isHidden"] = isHidden }
+        if let isFavorite { body["isFavorite"] = isFavorite }
+        if let birthDate { body["birthDate"] = birthDate.isEmpty ? NSNull() : birthDate }
         guard !body.isEmpty else { return }
         try await send("people/\(id)", method: "PUT", body: body)
     }

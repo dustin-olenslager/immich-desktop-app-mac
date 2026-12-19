@@ -24,6 +24,14 @@ struct ImmichAlbum: Codable, Identifiable {
     let assetCount: Int?
     var albumThumbnailAssetId: String? = nil
     var updatedAt: String? = nil
+    /// Owner first, then everyone the album is shared with (GET /albums).
+    var albumUsers: [ImmichAlbumMember]? = nil
+    var shared: Bool? = nil
+    var description: String? = nil
+    /// "asc" or "desc", by capture date.
+    var order: String? = nil
+    /// Whether members can comment and like in this album.
+    var isActivityEnabled: Bool? = nil
 }
 
 // Fields added after the first four are `var … = nil`: Codable still decodes them, the
@@ -50,6 +58,8 @@ struct ImmichExif: Codable, Equatable {
     var dateTimeOriginal: String? = nil
     var timeZone: String? = nil
     var description: String? = nil
+    /// 1 to 5 stars; nil when unrated.
+    var rating: Int? = nil
 }
 
 /// An Immich tag. `value` is the full path ("People/Ila"); `name` its last part.
@@ -63,15 +73,24 @@ struct ImmichTag: Codable, Identifiable, Hashable {
 
 struct ImmichPerson: Codable, Equatable {
     let id: String
-    let name: String?        // "" or null for unnamed; filter on load
+    var name: String?        // "" or null for unnamed; filter on load
     let numberOfAssets: Int? // absent in some Immich versions
-    let isHidden: Bool?      // nil treated as false
+    var isHidden: Bool?      // nil treated as false
+    var isFavorite: Bool? = nil
+    /// "YYYY-MM-DD", or nil when unknown.
+    var birthDate: String? = nil
 }
 
 struct ImmichPeopleResponse: Codable {
     let people: [ImmichPerson]
     let total: Int?
     let visible: Int?
+}
+
+struct ImmichStack: Codable, Equatable {
+    let id: String
+    let primaryAssetId: String
+    let assetCount: Int
 }
 
 struct ImmichAsset: Codable, Identifiable, Equatable {
@@ -96,6 +115,8 @@ struct ImmichAsset: Codable, Identifiable, Equatable {
     var livePhotoVideoId: String? = nil
     /// Only included by GET /assets/{id}.
     var tags: [ImmichTag]? = nil
+    /// Set when the Asset is the cover of a stack (edited copies, bursts).
+    var stack: ImmichStack? = nil
 
     /// Width / height as displayed, or nil when the server did not report a size.
     /// Falls back to EXIF dimensions, which are stored unrotated: EXIF orientations

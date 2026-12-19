@@ -201,12 +201,12 @@ struct AssetDetailView: View {
             Button {
                 onChange(.archive(!isArchived), asset)
             } label: {
-                Image(systemName: isArchived ? "archivebox.fill" : "archivebox")
+                Image(systemName: isArchived ? "eye.slash.fill" : "eye.slash")
             }
             .buttonStyle(.plain)
             .disabled(!canUpdate)
-            .accessibilityLabel(isArchived ? "Unarchive" : "Archive")
-            .help((isArchived ? "Unarchive" : "Archive") + updateHelpSuffix)
+            .accessibilityLabel(isArchived ? "Unhide" : "Hide")
+            .help((isArchived ? "Unhide" : "Hide") + updateHelpSuffix)
 
             Button {
                 onCopy(asset)

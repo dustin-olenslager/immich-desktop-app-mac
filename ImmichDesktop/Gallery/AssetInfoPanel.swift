@@ -12,6 +12,8 @@ struct AssetInfoPanel: View {
 
     @State private var details: ImmichAsset?
     @State private var faces: [String: NSImage] = [:]
+    @State private var rating: Int?
+    @State private var ratingError: String?
 
     private var shown: ImmichAsset { details ?? asset }
     private var exif: ImmichExif? { shown.exifInfo }
@@ -32,6 +34,7 @@ struct AssetInfoPanel: View {
                         .compactMap { $0 }.joined(separator: "\n").nilIfEmpty)
                 }
                 if !people.isEmpty { peopleSection }
+                ratingRow
                 if let tags = shown.tags, !tags.isEmpty {
                     row("tag", tags.map(\.value).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
                         .joined(separator: ", "), nil)
@@ -39,6 +42,8 @@ struct AssetInfoPanel: View {
                 if let place = AssetInfoFormat.place(exif) {
                     row("mappin.and.ellipse", place.title, place.subtitle)
                 }
+                PhotoDiscussionView(assetID: asset.id, client: loader.client)
+                    .id(asset.id)
                 if let lat = exif?.latitude, let lon = exif?.longitude {
                     map(CLLocationCoordinate2D(latitude: lat, longitude: lon))
                 }
@@ -68,6 +73,38 @@ struct AssetInfoPanel: View {
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
+            }
+        }
+    }
+
+    private var ratingRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "star").frame(width: 20).foregroundStyle(.secondary)
+            HStack(spacing: 2) {
+                ForEach(1...5, id: \.self) { star in
+                    Button {
+                        rate(StarRating.next(current: rating, tapped: star))
+                    } label: {
+                        Image(systemName: star <= (rating ?? 0) ? "star.fill" : "star")
+                            .foregroundStyle(star <= (rating ?? 0) ? Color.yellow : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(star) \(star == 1 ? "star" : "stars")")
+                }
+            }
+            if let ratingError { Text(ratingError).font(.caption).foregroundStyle(.red) }
+        }
+    }
+
+    private func rate(_ value: Int?) {
+        guard let client = loader.client else { return }
+        let id = asset.id
+        Task {
+            do {
+                try await client.setRating(id: id, value)
+                if id == asset.id { rating = value; ratingError = nil }
+            } catch {
+                ratingError = "Couldn't save"
             }
         }
     }
@@ -111,10 +148,13 @@ struct AssetInfoPanel: View {
     private func load() async {
         details = nil
         faces = [:]
+        rating = asset.exifInfo?.rating
+        ratingError = nil
         guard let client = loader.client,
               let full = try? await client.asset(id: asset.id),
               !Task.isCancelled else { return }
         details = full
+        rating = full.exifInfo?.rating
         for person in people {
             guard let face = try? await loader.personImage(for: person.id),
                   !Task.isCancelled else { continue }

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The gallery sidebar's sections, in the order and with the symbols of Immich's web app.
 enum GallerySection: String, CaseIterable, Identifiable {
-    case photos, recentlyAdded, explore, people, memories, map, albums, tags, sharedLinks, favorites, archive, locked, duplicates, health, trash, videos, livePhotos
+    case photos, recentlyAdded, explore, people, memories, map, albums, family, tags, sharedLinks, favorites, archive, locked, duplicates, health, trash, videos, livePhotos
 
     /// Listed under a "Media Types" heading, as in Photos.
     static let mediaTypes: [Self] = [.videos, .livePhotos]
@@ -19,10 +19,11 @@ enum GallerySection: String, CaseIterable, Identifiable {
         case .explore: "Explore"
         case .people: "People"
         case .albums: "Albums"
+        case .family: "Family"
         case .tags: "Tags"
         case .sharedLinks: "Shared Links"
         case .favorites: "Favorites"
-        case .archive: "Archive"
+        case .archive: "Hidden"
         case .locked: "Locked Folder"
         case .memories: "Memories"
         case .map: "Map"
@@ -41,10 +42,11 @@ enum GallerySection: String, CaseIterable, Identifiable {
         case .explore: "sparkle.magnifyingglass"
         case .people: "person.2"
         case .albums: "rectangle.stack"
+        case .family: "person.2.circle"
         case .tags: "tag"
         case .sharedLinks: "link"
         case .favorites: "heart"
-        case .archive: "archivebox"
+        case .archive: "eye.slash"
         case .locked: "lock"
         case .memories: "clock.arrow.circlepath"
         case .map: "map"
@@ -65,7 +67,7 @@ enum GallerySection: String, CaseIterable, Identifiable {
         case .favorites: .favorites
         case .archive: .archive
         case .trash: .trash
-        case .explore, .people, .albums, .tags, .locked, .sharedLinks, .memories, .map, .duplicates, .health: nil
+        case .explore, .people, .albums, .family, .tags, .locked, .sharedLinks, .memories, .map, .duplicates, .health: nil
         }
     }
 }
@@ -81,6 +83,8 @@ struct AlbumsGrid: View {
     let loader: ThumbnailLoader
     let onOpen: (GalleryCollection) -> Void
     let onShare: (ShareRequest) -> Void
+    var onMembers: (ImmichAlbum) -> Void = { _ in }
+    var onOptions: (ImmichAlbum) -> Void = { _ in }
 
     @State private var albums: [ImmichAlbum]?
     @State private var failure: String?
@@ -123,6 +127,8 @@ struct AlbumsGrid: View {
                                 Button("Share Link…") {
                                     onShare(ShareRequest(target: .album(id: album.id), subject: "“\(album.albumName)”"))
                                 }
+                                Button("Members & Comments…") { onMembers(album) }
+                                Button("Album Options…") { onOptions(album) }
                                 Toggle("Keep Downloaded", isOn: Binding(
                                     get: { offline.isPinned(album.id) },
                                     set: { setOffline(album.id, $0) }))
@@ -196,8 +202,8 @@ struct AlbumsGrid: View {
     /// Runs an album change, then reloads the albums to show it.
     private func subtitle(for album: ImmichAlbum) -> String? {
         let count = album.assetCount.map { "\($0) \($0 == 1 ? "item" : "items")" }
-        guard offline.isPinned(album.id) else { return count }
-        return [count, "Kept downloaded"].compactMap { $0 }.joined(separator: " · ")
+        let kept = offline.isPinned(album.id) ? "Kept downloaded" : nil
+        return [count, album.albumUsers?.sharedWithSummary, kept].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func setOffline(_ albumID: String, _ keep: Bool) {

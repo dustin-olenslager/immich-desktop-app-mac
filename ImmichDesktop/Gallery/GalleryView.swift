@@ -17,6 +17,8 @@ struct GalleryView: View {
     @State private var externalEditor = ExternalEditor()
     @State private var captionBatch = CaptionBatch()
     @State private var shareRequest: ShareRequest?
+    @State private var membersAlbum: ImmichAlbum?
+    @State private var optionsAlbum: ImmichAlbum?
     @State private var selectedAssetID: String?
     @State private var scrollPosition: String?
     /// The keyboard cursor in the grid: arrow keys move it, Space or Return opens it.
@@ -171,6 +173,16 @@ struct GalleryView: View {
                 ShareLinkSheet(request: request, client: client) { shareRequest = nil }
             }
         }
+        .sheet(item: $optionsAlbum) { album in
+            if let client = loader.client {
+                AlbumOptionsSheet(album: album, client: client) { optionsAlbum = nil }
+            }
+        }
+        .sheet(item: $membersAlbum) { album in
+            if let client = loader.client {
+                AlbumSharingSheet(album: album, client: client) { membersAlbum = nil }
+            }
+        }
         .alert("Couldn't Update Assets", isPresented: Binding(
             get: { updateError != nil }, set: { if !$0 { updateError = nil } })) {
             Button("OK") {}
@@ -197,7 +209,9 @@ struct GalleryView: View {
     private var detail: some View {
         switch (section, collection) {
         case (.albums, nil):
-            AlbumsGrid(loader: loader, onOpen: open, onShare: { shareRequest = $0 })
+            AlbumsGrid(loader: loader, onOpen: open, onShare: { shareRequest = $0 }, onMembers: { membersAlbum = $0 }, onOptions: { optionsAlbum = $0 })
+        case (.family, nil):
+            FamilyView(loader: loader, onOpen: open)
         case (.explore, nil):
             ExploreView(loader: loader, onOpen: open)
         case (.people, nil):
@@ -359,6 +373,18 @@ struct GalleryView: View {
         Task {
             await model.show(.assets(ids: [id]))
             if model.assets.first?.id == id { selectedIndex = 0 }
+        }
+    }
+
+    private func openStack(_ stack: ImmichStack) {
+        guard let client = loader.client else { return }
+        Task {
+            do {
+                let ids = try await client.stackAssetIDs(stackID: stack.id)
+                open(GalleryCollection(source: .assets(ids: ids), title: "Stack"))
+            } catch {
+                updateError = error.localizedDescription
+            }
         }
     }
 
@@ -599,6 +625,22 @@ struct GalleryView: View {
                 Label("Copy", systemImage: "doc.on.doc")
             }
             .disabled(!operationsIdle || actionPending)
+            if canUpdateAssets, model.source != .trash {
+                let targets = model.isSelected(asset.id) ? model.selectedAssets : [asset]
+                let hidden = model.source == .archive
+                Button {
+                    apply(.archive(!hidden), to: targets)
+                } label: {
+                    Label(hidden ? "Unhide" : "Hide Photo", systemImage: hidden ? "eye" : "eye.slash")
+                }
+            }
+            if let stack = asset.stack, stack.assetCount > 1 {
+                Button {
+                    openStack(stack)
+                } label: {
+                    Label("Show Stack (\(stack.assetCount))", systemImage: "square.stack")
+                }
+            }
         }
         .onAppear { model.loadMoreIfNeeded(after: asset) }
         .onDrag { dragProvider(for: asset) }
@@ -923,12 +965,12 @@ struct GalleryView: View {
             Button {
                 apply(.archive(!unarchive), to: selected)
             } label: {
-                Image(systemName: unarchive ? "archivebox.fill" : "archivebox")
+                Image(systemName: unarchive ? "eye.slash.fill" : "eye.slash")
             }
             .buttonStyle(.plain)
             .disabled(!canUpdateAssets)
-            .accessibilityLabel(unarchive ? "Unarchive selected Assets" : "Archive selected Assets")
-            .help((unarchive ? "Unarchive selected Assets" : "Archive selected Assets") + updateHelpSuffix)
+            .accessibilityLabel(unarchive ? "Unhide selected Assets" : "Hide selected Assets")
+            .help((unarchive ? "Unhide selected Assets" : "Hide selected Assets") + updateHelpSuffix)
             addToAlbumMenu
             tagMenu
             Button {
@@ -976,6 +1018,20 @@ struct GalleryView: View {
                 .disabled(operationRunning || actionPending)
                 .accessibilityLabel("Remove selected Assets from this album")
                 .help("Remove from Album")
+                if selected.count == 1, let cover = selected.first {
+                    Button {
+                        Task {
+                            do { try await loader.client?.setAlbumCover(id: albumID, assetID: cover.id) }
+                            catch { updateError = error.localizedDescription }
+                        }
+                    } label: {
+                        Image(systemName: "photo.badge.checkmark")
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(operationRunning || actionPending || !canUpdateAssets)
+                    .accessibilityLabel("Use as album cover")
+                    .help("Use as Album Cover")
+                }
             }
             Button {
                 startCopy(assets: model.selectedAssets)
@@ -1586,6 +1642,15 @@ private struct GalleryCell: View {
                 if asset.type == "VIDEO" {
                     Image(systemName: "play.circle.fill")
                         .font(.title3)
+                        .foregroundStyle(.white)
+                        .shadow(radius: 2)
+                        .padding(5)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let count = asset.stack?.assetCount, count > 1 {
+                    Label("\(count)", systemImage: "square.stack")
+                        .font(.caption.bold())
                         .foregroundStyle(.white)
                         .shadow(radius: 2)
                         .padding(5)
